@@ -9,7 +9,6 @@ import (
 	"github.com/aranlucas/agents/internal/agents/interview"
 	"github.com/aranlucas/agents/internal/agents/jobs"
 	"github.com/aranlucas/agents/internal/agents/presentation"
-	"github.com/aranlucas/agents/internal/agents/research"
 	"github.com/aranlucas/agents/internal/agents/spreadsheet"
 	"github.com/aranlucas/agents/internal/agents/travel"
 	"github.com/aranlucas/agents/internal/agents/trends"
@@ -53,8 +52,8 @@ func TestCatalogAppNamesMatchAuthoredAgents(t *testing.T) {
 	appNames := map[string]string{
 		"travel": travel.AppName, "grocery": grocery.AppName, "fitness": fitness.AppName,
 		"wellness": wellness.AppName,
-		"trends":   trends.AppName, "research": research.AppName,
-		"jobs": jobs.AppName, "interview": interview.AppName,
+		"trends":   trends.AppName,
+		"jobs":     jobs.AppName, "interview": interview.AppName,
 		"spreadsheet": spreadsheet.AppName, "presentation": presentation.AppName,
 	}
 	for _, spec := range catalog.All() {

@@ -16,7 +16,6 @@ import (
 	"github.com/aranlucas/agents/internal/agents/grocery"
 	"github.com/aranlucas/agents/internal/agents/interview"
 	"github.com/aranlucas/agents/internal/agents/presentation"
-	"github.com/aranlucas/agents/internal/agents/research"
 	"github.com/aranlucas/agents/internal/agents/spreadsheet"
 	"github.com/aranlucas/agents/internal/agents/travel"
 	"github.com/aranlucas/agents/internal/agents/wellness"
@@ -67,14 +66,6 @@ func buildAgent(ctx context.Context, name string, providers map[string]config.Pr
 		return Built{}, err
 	}
 	switch name {
-	case "research":
-		m, err := newAgentModel(providers, providerpolicy.Research, &notes)
-		if err != nil {
-			return Built{}, err
-		}
-		built, err := research.New(m)
-		return Built{Name: name, Agent: built, StateDefaults: research.StateDefaults, Notes: notes}, err
-
 	case "travel":
 		m, err := newAgentModel(providers, providerpolicy.Travel, &notes)
 		if err != nil {

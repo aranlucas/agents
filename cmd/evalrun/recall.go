@@ -41,7 +41,7 @@ func runRecall(ctx context.Context, providers map[string]config.Provider, provid
 	}
 	workload := providerpolicy.Grocery
 	if providerName == "openrouter" {
-		workload = providerpolicy.Research
+		workload = providerpolicy.Travel
 	} else if providerName != "groq" {
 		return RecallReport{}, fmt.Errorf("unsupported recall provider %q", providerName)
 	}

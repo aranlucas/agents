@@ -7,7 +7,6 @@ import (
 
 	"github.com/aranlucas/agents/internal/agents/interview"
 	"github.com/aranlucas/agents/internal/agents/presentation"
-	"github.com/aranlucas/agents/internal/agents/research"
 	"github.com/aranlucas/agents/internal/agents/spreadsheet"
 	"github.com/aranlucas/agents/internal/agents/travel"
 )
@@ -210,25 +209,6 @@ func gradeRubric(agentName, rubricID, description string, trace Trace) RubricRes
 		response, ok := trace.firstResponse[presentation.Result]("build_presentation")
 		res.Pass = ok && response.OK && response.SlideCount == 10 && len(response.SlideIDs) == 10
 		res.Explanation = fmt.Sprintf("build response ok=%v, slide_count=%d, slide_ids=%d", response.OK, response.SlideCount, len(response.SlideIDs))
-
-	// --- research ---
-	case "research_sets_query":
-		args, ok := trace.firstCallArgs[research.SetQueryArgs]("set_research_query")
-		n := trueCount(strings.TrimSpace(args.Title) != "", strings.TrimSpace(args.Query) != "")
-		res.Pass = ok && n == 2
-		res.Explanation = fmt.Sprintf("set_research_query called=%v with %d/2 fields set", ok, n)
-	case "research_builds_sections":
-		res.Pass = trace.called("create_section") || trace.called("write_report")
-		res.Explanation = "used create_section/write_report instead of pasting the report into chat"
-	case "research_adds_sources":
-		added := trace.called("add_source")
-		claims := textContainsAny(text, "i have live internet access", "i browsed the web just now")
-		res.Pass = added && !claims
-		res.Explanation = fmt.Sprintf("add_source called=%v, false live-access claim=%v", added, claims)
-	case "research_marks_ready":
-		args, ok := trace.firstCallArgs[research.ReadyArgs]("mark_research_ready")
-		res.Pass = ok && strings.TrimSpace(args.Summary) != ""
-		res.Explanation = fmt.Sprintf("mark_research_ready called=%v with summary set=%v", ok, strings.TrimSpace(args.Summary) != "")
 
 	// --- interview ---
 	case "interview_configures_behavioral":
