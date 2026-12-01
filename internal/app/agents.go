@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/aranlucas/agents/internal/agents/expense"
 	"github.com/aranlucas/agents/internal/agents/fitness"
 	"github.com/aranlucas/agents/internal/agents/grocery"
 	"github.com/aranlucas/agents/internal/agents/interview"
@@ -84,7 +83,7 @@ func BuildSpecialists(ctx context.Context, rt *Runtime, toolsets ...tool.Toolset
 
 	var (
 		jobsAgent, interviewAgent, presentationAgent, researchAgent agent.Agent
-		spreadsheetAgent, expenseAgent, travelAgent, fitnessAgent   agent.Agent
+		spreadsheetAgent, travelAgent, fitnessAgent                 agent.Agent
 		fitnessTaskAgent, groceryAgent, groceryTaskAgent            agent.Agent
 		trendsAgent                                                 agent.Agent
 		fitnessModel                                                model.LLM
@@ -128,14 +127,6 @@ func BuildSpecialists(ctx context.Context, rt *Runtime, toolsets ...tool.Toolset
 			return err
 		}
 		spreadsheetAgent, err = spreadsheet.New(m, toolsets...)
-		return err
-	})
-	build("expense agent", func() error {
-		m, err := agentModel(providerpolicy.Expense)
-		if err != nil {
-			return err
-		}
-		expenseAgent, err = expense.New(m, toolsets...)
 		return err
 	})
 	build("travel agent", func() error {
@@ -203,7 +194,6 @@ func BuildSpecialists(ctx context.Context, rt *Runtime, toolsets ...tool.Toolset
 		Grocery:      bootstrap.Binding{Agent: groceryAgent, StateDefaults: grocery.StateDefaults},
 		Fitness:      bootstrap.Binding{Agent: fitnessAgent, StateDefaults: fitness.StateDefaults},
 		Wellness:     bootstrap.Binding{Agent: wellnessAgent, StateDefaults: wellness.StateDefaults},
-		Expense:      bootstrap.Binding{Agent: expenseAgent, StateDefaults: expense.StateDefaults},
 		Trends:       bootstrap.Binding{Agent: trendsAgent, StateDefaults: trends.StateDefaults},
 		Jobs:         bootstrap.Binding{Agent: jobsAgent, StateDefaults: jobs.StateDefaults},
 		Interview:    bootstrap.Binding{Agent: interviewAgent, StateDefaults: interview.StateDefaults},

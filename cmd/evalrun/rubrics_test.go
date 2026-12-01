@@ -4,25 +4,25 @@ import (
 	"encoding/json/jsontext"
 	"testing"
 
-	"github.com/aranlucas/agents/internal/agents/expense"
 	"github.com/aranlucas/agents/internal/agents/presentation"
+	"github.com/aranlucas/agents/internal/agents/travel"
 )
 
 func TestFirstCallArgsDecodesTheRegisteredToolType(t *testing.T) {
 	valid := Trace{Steps: []Step{{
-		FunctionCall:     "submit_expense",
-		FunctionCallArgs: jsontext.Value(`{"amount":42.5,"submitter":"Ada","category":"travel","date":"2026-07-12"}`),
+		FunctionCall:     "set_trip_meta",
+		FunctionCallArgs: jsontext.Value(`{"destination":"Kyoto","start_date":"2026-07-12","travelers":2}`),
 	}}}
-	args, ok := valid.firstCallArgs[expense.SubmitExpenseArgs]("submit_expense")
-	if !ok || args.Amount != 42.5 || args.Submitter != "Ada" {
+	args, ok := valid.firstCallArgs[travel.SetTripMetaArgs]("set_trip_meta")
+	if !ok || args.Destination != "Kyoto" || args.Travelers != 2 {
 		t.Fatalf("args = %#v, ok = %v", args, ok)
 	}
 
 	invalid := Trace{Steps: []Step{{
-		FunctionCall:     "submit_expense",
-		FunctionCallArgs: jsontext.Value(`{"amount":"forty two"}`),
+		FunctionCall:     "set_trip_meta",
+		FunctionCallArgs: jsontext.Value(`{"travelers":"two"}`),
 	}}}
-	if _, ok := invalid.firstCallArgs[expense.SubmitExpenseArgs]("submit_expense"); ok {
+	if _, ok := invalid.firstCallArgs[travel.SetTripMetaArgs]("set_trip_meta"); ok {
 		t.Fatal("argument object with the wrong field type was accepted")
 	}
 }

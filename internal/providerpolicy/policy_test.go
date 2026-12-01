@@ -18,7 +18,6 @@ func TestAgentPolicies(t *testing.T) {
 		rpm       int
 		fallbacks []string
 	}{
-		{Expense, "openrouter", openRouterFreeModel, "", 20, []string{"groq"}},
 		{Fitness, "groq", groqResponsesModel, "", 30, []string{"openrouter"}},
 		{Grocery, "groq", groqResponsesModel, "", 20, []string{"openrouter"}},
 		{Presentation, "groq", groqResponsesModel, "", 30, []string{"openrouter"}},

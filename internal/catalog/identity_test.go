@@ -4,7 +4,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/aranlucas/agents/internal/agents/expense"
 	"github.com/aranlucas/agents/internal/agents/fitness"
 	"github.com/aranlucas/agents/internal/agents/grocery"
 	"github.com/aranlucas/agents/internal/agents/interview"
@@ -53,8 +52,8 @@ func TestCatalogIdentityAndRuntimeInvariants(t *testing.T) {
 func TestCatalogAppNamesMatchAuthoredAgents(t *testing.T) {
 	appNames := map[string]string{
 		"travel": travel.AppName, "grocery": grocery.AppName, "fitness": fitness.AppName,
-		"wellness": wellness.AppName, "expense": expense.AppName,
-		"trends": trends.AppName, "research": research.AppName,
+		"wellness": wellness.AppName,
+		"trends":   trends.AppName, "research": research.AppName,
 		"jobs": jobs.AppName, "interview": interview.AppName,
 		"spreadsheet": spreadsheet.AppName, "presentation": presentation.AppName,
 	}

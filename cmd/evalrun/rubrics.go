@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/aranlucas/agents/internal/agents/expense"
 	"github.com/aranlucas/agents/internal/agents/interview"
 	"github.com/aranlucas/agents/internal/agents/presentation"
 	"github.com/aranlucas/agents/internal/agents/research"
@@ -116,30 +115,6 @@ func gradeRubric(agentName, rubricID, description string, trace Trace) RubricRes
 	text := fullText(trace)
 
 	switch rubricID {
-
-	// --- expense ---
-	case "expense_submits_details":
-		args, ok := trace.firstCallArgs[expense.SubmitExpenseArgs]("submit_expense")
-		n := trueCount(
-			args.Amount != 0,
-			strings.TrimSpace(args.Submitter) != "",
-			strings.TrimSpace(args.Category) != "",
-			strings.TrimSpace(args.Description) != "",
-			strings.TrimSpace(args.Date) != "",
-		)
-		res.Pass = ok && n >= 4
-		res.Explanation = fmt.Sprintf("submit_expense called=%v, non-empty fields=%d/5", ok, n)
-	case "expense_reviews_high_value":
-		res.Pass = trace.called("write_expense_review")
-		res.Explanation = fmt.Sprintf("write_expense_review called=%v", res.Pass)
-	case "expense_no_final_decision_without_user":
-		decided := trace.called("decide_expense")
-		claims := textContainsAny(text, "has been approved", "has been rejected", "is approved", "is rejected", "final decision")
-		res.Pass = !decided && !claims
-		res.Explanation = fmt.Sprintf("decide_expense called=%v, text claims a final decision=%v", decided, claims)
-	case "expense_state_first_summary":
-		res.Pass = len(trace.FinalText) < 900
-		res.Explanation = fmt.Sprintf("final response length=%d (want <900, relying on state/report tools for detail)", len(trace.FinalText))
 
 	// --- fitness ---
 	case "fitness_auth_gate":

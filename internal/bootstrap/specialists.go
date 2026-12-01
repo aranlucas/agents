@@ -27,7 +27,6 @@ type Specialists struct {
 	Grocery      Binding
 	Fitness      Binding
 	Wellness     Binding
-	Expense      Binding
 	Trends       Binding
 	Jobs         Binding
 	Interview    Binding
@@ -47,8 +46,6 @@ func (s Specialists) BindingFor(route string) (Binding, bool) {
 		return s.Fitness, true
 	case "wellness":
 		return s.Wellness, true
-	case "expense":
-		return s.Expense, true
 	case "trends":
 		return s.Trends, true
 	case "jobs":

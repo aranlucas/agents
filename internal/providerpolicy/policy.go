@@ -15,7 +15,6 @@ import (
 type Workload string
 
 const (
-	Expense      Workload = "expense"
 	Fitness      Workload = "fitness"
 	Grocery      Workload = "grocery"
 	Presentation Workload = "presentation"
@@ -47,8 +46,6 @@ type Policy struct {
 // Agent returns the gateway policy for an authored workload.
 func Agent(workload Workload) (Policy, error) {
 	switch workload {
-	case Expense:
-		return openRouterLight("OPENROUTER_API_KEY is required to configure the expense agent", "groq"), nil
 	case Fitness:
 		return groqStandard("GROQ_API_KEY is required to configure the fitness agent"), nil
 	case Grocery:

@@ -12,7 +12,6 @@ import (
 	"github.com/aranlucas/agents/internal/providerpolicy"
 	"github.com/aranlucas/agents/internal/providers/openai"
 
-	"github.com/aranlucas/agents/internal/agents/expense"
 	"github.com/aranlucas/agents/internal/agents/fitness"
 	"github.com/aranlucas/agents/internal/agents/grocery"
 	"github.com/aranlucas/agents/internal/agents/interview"
@@ -68,14 +67,6 @@ func buildAgent(ctx context.Context, name string, providers map[string]config.Pr
 		return Built{}, err
 	}
 	switch name {
-	case "expense":
-		m, err := newAgentModel(providers, providerpolicy.Expense, &notes)
-		if err != nil {
-			return Built{}, err
-		}
-		built, err := expense.New(m)
-		return Built{Name: name, Agent: built, StateDefaults: expense.StateDefaults, Notes: notes}, err
-
 	case "research":
 		m, err := newAgentModel(providers, providerpolicy.Research, &notes)
 		if err != nil {
