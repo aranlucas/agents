@@ -4,7 +4,6 @@ import (
 	"encoding/json/jsontext"
 	"testing"
 
-	"github.com/aranlucas/agents/internal/agents/presentation"
 	"github.com/aranlucas/agents/internal/agents/travel"
 )
 
@@ -28,9 +27,9 @@ func TestFirstCallArgsDecodesTheRegisteredToolType(t *testing.T) {
 }
 
 func TestFirstResponseDecodesTheRegisteredToolResult(t *testing.T) {
-	trace := Trace{Steps: []Step{functionResponseStep("build_presentation", `{"ok":true,"slide_ids":["a","b"],"slide_count":2}`)}}
-	result, ok := trace.firstResponse[presentation.Result]("build_presentation")
-	if !ok || !result.OK || result.SlideCount != 2 || len(result.SlideIDs) != 2 {
+	trace := Trace{Steps: []Step{functionResponseStep("write_itinerary", `{"ok":true,"length":2}`)}}
+	result, ok := trace.firstResponse[travel.Result]("write_itinerary")
+	if !ok || !result.OK || result.Length != 2 {
 		t.Fatalf("result = %#v, ok = %v", result, ok)
 	}
 }

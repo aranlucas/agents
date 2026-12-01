@@ -23,14 +23,13 @@ type Binding struct {
 // agent requires an explicit field here and a catalog spec, while consumers
 // iterate catalog order instead of maintaining their own route lists.
 type Specialists struct {
-	Travel       Binding
-	Grocery      Binding
-	Fitness      Binding
-	Wellness     Binding
-	Trends       Binding
-	Jobs         Binding
-	Interview    Binding
-	Presentation Binding
+	Travel    Binding
+	Grocery   Binding
+	Fitness   Binding
+	Wellness  Binding
+	Trends    Binding
+	Jobs      Binding
+	Interview Binding
 }
 
 // BindingFor returns the explicitly typed binding for one catalog route.
@@ -50,8 +49,6 @@ func (s Specialists) BindingFor(route string) (Binding, bool) {
 		return s.Jobs, true
 	case "interview":
 		return s.Interview, true
-	case "presentation":
-		return s.Presentation, true
 	default:
 		return Binding{}, false
 	}

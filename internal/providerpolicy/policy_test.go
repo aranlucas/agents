@@ -20,7 +20,6 @@ func TestAgentPolicies(t *testing.T) {
 	}{
 		{Fitness, "groq", groqResponsesModel, "", 30, []string{"openrouter"}},
 		{Grocery, "groq", groqResponsesModel, "", 20, []string{"openrouter"}},
-		{Presentation, "groq", groqResponsesModel, "", 30, []string{"openrouter"}},
 		{Career, "openrouter", openRouterFreeModel, "", 20, []string{"groq"}},
 		{Travel, "openrouter", openRouterFreeModel, "", 20, []string{"groq"}},
 		{Trends, "groq", groqResponsesModel, "", 30, []string{"openrouter"}},
@@ -45,7 +44,7 @@ func TestAgentPolicies(t *testing.T) {
 
 func TestResolveRequiredFiltersFallbacksAndPreservesOrder(t *testing.T) {
 	t.Parallel()
-	policy, err := Agent(Presentation)
+	policy, err := Agent(Fitness)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +66,7 @@ func TestResolveRequiredFiltersFallbacksAndPreservesOrder(t *testing.T) {
 		t.Fatalf("input provider mutated: %#v", providers["groq"])
 	}
 	delete(providers, "groq")
-	if _, err := ResolveRequired(providers, policy); err == nil || err.Error() != "GROQ_API_KEY is required to configure the presentation agent" {
+	if _, err := ResolveRequired(providers, policy); err == nil || err.Error() != "GROQ_API_KEY is required to configure the fitness agent" {
 		t.Fatalf("missing-provider error = %v", err)
 	}
 }

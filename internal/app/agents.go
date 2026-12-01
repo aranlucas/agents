@@ -10,7 +10,6 @@ import (
 	"github.com/aranlucas/agents/internal/agents/grocery"
 	"github.com/aranlucas/agents/internal/agents/interview"
 	"github.com/aranlucas/agents/internal/agents/jobs"
-	"github.com/aranlucas/agents/internal/agents/presentation"
 	"github.com/aranlucas/agents/internal/agents/travel"
 	"github.com/aranlucas/agents/internal/agents/trends"
 	"github.com/aranlucas/agents/internal/agents/wellness"
@@ -80,7 +79,7 @@ func BuildSpecialists(ctx context.Context, rt *Runtime, toolsets ...tool.Toolset
 	}
 
 	var (
-		jobsAgent, interviewAgent, presentationAgent     agent.Agent
+		jobsAgent, interviewAgent                        agent.Agent
 		travelAgent, fitnessAgent                        agent.Agent
 		fitnessTaskAgent, groceryAgent, groceryTaskAgent agent.Agent
 		trendsAgent                                      agent.Agent
@@ -101,14 +100,6 @@ func BuildSpecialists(ctx context.Context, rt *Runtime, toolsets ...tool.Toolset
 	})
 	build("interview agent", func() (err error) {
 		interviewAgent, err = interview.New(careerModel, toolsets...)
-		return err
-	})
-	build("presentation agent", func() error {
-		m, err := agentModel(providerpolicy.Presentation)
-		if err != nil {
-			return err
-		}
-		presentationAgent, err = presentation.New(m, rt.Brave, toolsets...)
 		return err
 	})
 	build("travel agent", func() error {
@@ -172,14 +163,13 @@ func BuildSpecialists(ctx context.Context, rt *Runtime, toolsets ...tool.Toolset
 		return nil, fmt.Errorf("build wellness agent: %w", err)
 	}
 	result.Specialists = bootstrap.Specialists{
-		Travel:       bootstrap.Binding{Agent: travelAgent, StateDefaults: travel.StateDefaults},
-		Grocery:      bootstrap.Binding{Agent: groceryAgent, StateDefaults: grocery.StateDefaults},
-		Fitness:      bootstrap.Binding{Agent: fitnessAgent, StateDefaults: fitness.StateDefaults},
-		Wellness:     bootstrap.Binding{Agent: wellnessAgent, StateDefaults: wellness.StateDefaults},
-		Trends:       bootstrap.Binding{Agent: trendsAgent, StateDefaults: trends.StateDefaults},
-		Jobs:         bootstrap.Binding{Agent: jobsAgent, StateDefaults: jobs.StateDefaults},
-		Interview:    bootstrap.Binding{Agent: interviewAgent, StateDefaults: interview.StateDefaults},
-		Presentation: bootstrap.Binding{Agent: presentationAgent, StateDefaults: presentation.StateDefaults},
+		Travel:    bootstrap.Binding{Agent: travelAgent, StateDefaults: travel.StateDefaults},
+		Grocery:   bootstrap.Binding{Agent: groceryAgent, StateDefaults: grocery.StateDefaults},
+		Fitness:   bootstrap.Binding{Agent: fitnessAgent, StateDefaults: fitness.StateDefaults},
+		Wellness:  bootstrap.Binding{Agent: wellnessAgent, StateDefaults: wellness.StateDefaults},
+		Trends:    bootstrap.Binding{Agent: trendsAgent, StateDefaults: trends.StateDefaults},
+		Jobs:      bootstrap.Binding{Agent: jobsAgent, StateDefaults: jobs.StateDefaults},
+		Interview: bootstrap.Binding{Agent: interviewAgent, StateDefaults: interview.StateDefaults},
 	}
 	complete = true
 	return result, nil

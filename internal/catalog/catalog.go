@@ -26,7 +26,6 @@ var specs = [...]Spec{
 	{ClientID: "trends", Route: "trends", AppName: "GoogleTrendsAgent", Timeout: 3 * time.Minute},
 	{ClientID: "jobs", Route: "jobs", AppName: "jobs_agent", Timeout: 2 * time.Minute},
 	{ClientID: "interview", Route: "interview", AppName: "interview_coach_agent", Timeout: 2 * time.Minute, Eval: true},
-	{ClientID: "presentation", Route: "presentation", AppName: "presentation_agent", Timeout: 2 * time.Minute, Eval: true},
 }
 
 // All returns every authored agent in stable client display order.

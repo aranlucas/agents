@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/aranlucas/agents/internal/agentruntime"
-	"github.com/aranlucas/agents/internal/agents/presentation"
+	"github.com/aranlucas/agents/internal/agents/fitness"
 	"github.com/aranlucas/agents/internal/agents/travel"
 	"github.com/aranlucas/agents/internal/agui"
 	"github.com/aranlucas/agents/internal/auth"
@@ -336,24 +336,24 @@ func TestOAuthCredentialLookupFailuresStopTheRequest(t *testing.T) {
 	}
 }
 
-func TestGatewayPresentationAGUIRoute(t *testing.T) {
-	presentationAgent, err := presentation.New(fakeModel{}, nil)
+func TestGatewayFitnessAGUIRoute(t *testing.T) {
+	fitnessAgent, err := fitness.New(fakeModel{}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	registry, err := agentruntime.NewRegistry(agentruntime.Entry{Route: "presentation", AppName: presentation.AppName, Agent: presentationAgent, StateDefaults: presentation.StateDefaults, Timeout: 5 * time.Second})
+	registry, err := agentruntime.NewRegistry(agentruntime.Entry{Route: "fitness", AppName: fitness.AppName, Agent: fitnessAgent, StateDefaults: fitness.StateDefaults, Timeout: 5 * time.Second})
 	if err != nil {
 		t.Fatal(err)
 	}
 	sessions := session.InMemoryService()
-	if _, err := sessions.Create(t.Context(), &session.CreateRequest{AppName: presentation.AppName, UserID: "clerk-user", SessionID: "presentation-thread", State: presentation.StateDefaults()}); err != nil {
+	if _, err := sessions.Create(t.Context(), &session.CreateRequest{AppName: fitness.AppName, UserID: "clerk-user", SessionID: "fitness-thread", State: fitness.StateDefaults()}); err != nil {
 		t.Fatal(err)
 	}
 	handler, err := New(config.Config{HTTP: config.HTTP{}}, Dependencies{Registry: registry, Sessions: sessions, Verifier: acceptingVerifier{}, Now: time.Now})
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/presentation/agui", strings.NewReader(`{"threadId":"presentation-thread","runId":"run-1","state":{},"messages":[{"id":"m1","role":"user","content":"Build a deck"}],"tools":[],"context":[],"forwardedProps":{}}`))
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/fitness/agui", strings.NewReader(`{"threadId":"fitness-thread","runId":"run-1","state":{},"messages":[{"id":"m1","role":"user","content":"Plan my week"}],"tools":[],"context":[],"forwardedProps":{}}`))
 	request.Header.Set("Authorization", "Bearer test")
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)

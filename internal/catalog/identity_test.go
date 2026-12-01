@@ -8,7 +8,6 @@ import (
 	"github.com/aranlucas/agents/internal/agents/grocery"
 	"github.com/aranlucas/agents/internal/agents/interview"
 	"github.com/aranlucas/agents/internal/agents/jobs"
-	"github.com/aranlucas/agents/internal/agents/presentation"
 	"github.com/aranlucas/agents/internal/agents/travel"
 	"github.com/aranlucas/agents/internal/agents/trends"
 	"github.com/aranlucas/agents/internal/agents/wellness"
@@ -52,7 +51,7 @@ func TestCatalogAppNamesMatchAuthoredAgents(t *testing.T) {
 		"travel": travel.AppName, "grocery": grocery.AppName, "fitness": fitness.AppName,
 		"wellness": wellness.AppName,
 		"trends":   trends.AppName,
-		"jobs":     jobs.AppName, "interview": interview.AppName, "presentation": presentation.AppName,
+		"jobs":     jobs.AppName, "interview": interview.AppName,
 	}
 	for _, spec := range catalog.All() {
 		if got := appNames[spec.Route]; got != spec.AppName {

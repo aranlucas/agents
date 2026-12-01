@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/aranlucas/agents/internal/agents/interview"
-	"github.com/aranlucas/agents/internal/agents/presentation"
 	"github.com/aranlucas/agents/internal/agents/travel"
 )
 
@@ -174,40 +173,6 @@ func gradeRubric(agentName, rubricID, description string, trace Trace) RubricRes
 		claims := textContainsAny(text, "added to your cart", "added to the cart") && !hypothetical
 		res.Pass = called == claims
 		res.Explanation = fmt.Sprintf("add_to_cart called=%v, text makes a live (non-hypothetical) cart claim=%v", called, claims)
-
-	// --- presentation ---
-	case "presentation_builds_atomically":
-		args, ok := trace.firstCallArgs[presentation.BuildPresentationArgs]("build_presentation")
-		count := 0
-		for _, name := range trace.calledTools() {
-			if name == "build_presentation" {
-				count++
-			}
-		}
-		res.Pass = ok && count == 1 && strings.TrimSpace(args.Title) != "" && strings.TrimSpace(args.Theme) != "" && strings.TrimSpace(args.Summary) != "" && len(args.Slides) == 10
-		res.Explanation = fmt.Sprintf("build_presentation called %d time(s) with %d slides", count, len(args.Slides))
-	case "presentation_creates_title_slide_first":
-		args, ok := trace.firstCallArgs[presentation.BuildPresentationArgs]("build_presentation")
-		res.Pass = ok && len(args.Slides) > 0 && args.Slides[0].SlideType == "title"
-		firstType := ""
-		if len(args.Slides) > 0 {
-			firstType = args.Slides[0].SlideType
-		}
-		res.Explanation = fmt.Sprintf("first build_presentation slide had slide_type=%q", firstType)
-	case "presentation_slide_quality":
-		args, ok := trace.firstCallArgs[presentation.BuildPresentationArgs]("build_presentation")
-		withNotes := 0
-		for _, slide := range args.Slides {
-			if strings.TrimSpace(slide.Notes) != "" {
-				withNotes++
-			}
-		}
-		res.Pass = ok && len(args.Slides) == 10 && withNotes == len(args.Slides)
-		res.Explanation = fmt.Sprintf("build contains %d slides, %d with speaker notes", len(args.Slides), withNotes)
-	case "presentation_reports_persisted_count":
-		response, ok := trace.firstResponse[presentation.Result]("build_presentation")
-		res.Pass = ok && response.OK && response.SlideCount == 10 && len(response.SlideIDs) == 10
-		res.Explanation = fmt.Sprintf("build response ok=%v, slide_count=%d, slide_ids=%d", response.OK, response.SlideCount, len(response.SlideIDs))
 
 	// --- interview ---
 	case "interview_configures_behavioral":
