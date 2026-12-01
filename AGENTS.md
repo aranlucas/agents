@@ -7,7 +7,7 @@
 - Use one SQLite file for persistence. ADK sessions use ADK's `session/database` service; application tables use `internal/storage`. Migrations in `migrations/sqlite` are filename-ordered and append-only; never edit an applied file.
 - Define environment configuration in `internal/config` and list keys in `config.Keys`; production-supplied variables must also be declared in `.railway/railway.go`.
 - The HTTP surface is limited to AG-UI, agent runtime, and deployment health endpoints.
-- Oral Boards is maintained in `github.com/aranlucas/oral-boards`; do not reintroduce frontend workspaces here.
+- This repository is the Go service only. Clients (the mobile apps) live in their own repositories; do not add frontend code here.
 
 ## Tooling
 
