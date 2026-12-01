@@ -1,25 +1,86 @@
-# Build output and local runtime data
-bin/
-.data/
-artifacts/
+# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
 
-# Local credentials
+# dependencies
+node_modules/
+/.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+
+# testing
+/coverage
+.coverage
+
+# next.js
+.next/
+/out/
+
+# production
+/build
+
+# misc
+.DS_Store
+*.pem
+
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# env files (can opt-in for committing if needed)
 .env*
 !.env.example
-*.pem
-.google-credentials.json
+# vercel
+.vercel
 
-# Private captures, user databases and personal documents
+# typescript
+*.tsbuildinfo
+next-env.d.ts
+
+.mastra/
+
+
+# python
+.venv/
+**/.venv/
+__pycache__/
+**/__pycache__/
+*.pyc
+*.egg-info/
+**/*.egg-info/
+.data/adk_sessions.sqlite
+.claude/worktrees
+.worktrees/
+.codex/
+.codex-worktrees/
+# Superpowers brainstorm companion (local mockups)
+.superpowers/
+
+# runtime/session data and local tool output
+.data/
+output/
+.turbo
+
+# eval artifacts and local credentials
+artifacts/
+.env.agents
+.google-credentials.json
+# GEPA working directory (created by agents-cli eval optimize)
+**/.tmp/
+bin/
+.playwright-cli/
+.idea
+build/
+.pnpm-store/
+
+
+# Private captures, user databases and personal career documents
 *.har
 *.sqlite
 *.sqlite3
 *.db
 resume.md
-
-# Editor and agent worktrees
-.DS_Store
-.idea
-.claude/worktrees
-.worktrees/
-.codex/
-.codex-worktrees/
