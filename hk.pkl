@@ -1,0 +1,26 @@
+amends "hk:/Config.pkl"
+
+import "hk:/Builtins.pkl"
+
+hooks {
+  ["pre-commit"] {
+    fix = true
+    stash = "git"
+    steps {
+      ["format"] = Builtins.golangci_lint_fmt
+      ["lint"] {
+        depends = "format"
+        glob = "**/*.go"
+        check = "make check"
+      }
+    }
+  }
+
+  ["pre-push"] {
+    steps {
+      ["ci"] {
+        check = "make check && make test && make build"
+      }
+    }
+  }
+}
