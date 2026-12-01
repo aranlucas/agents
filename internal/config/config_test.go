@@ -191,8 +191,7 @@ func mapsClone(source map[string]string) map[string]string {
 
 func requiredEnv() map[string]string {
 	return map[string]string{
-		"APP_ENV":        "test",
-		"GEMINI_API_KEY": "gemini",
+		"APP_ENV": "test",
 	}
 }
 
