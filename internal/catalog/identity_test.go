@@ -7,7 +7,6 @@ import (
 	"github.com/aranlucas/agents/internal/agents/fitness"
 	"github.com/aranlucas/agents/internal/agents/grocery"
 	"github.com/aranlucas/agents/internal/agents/interview"
-	"github.com/aranlucas/agents/internal/agents/jobs"
 	"github.com/aranlucas/agents/internal/agents/travel"
 	"github.com/aranlucas/agents/internal/agents/wellness"
 	"github.com/aranlucas/agents/internal/catalog"
@@ -48,8 +47,7 @@ func TestCatalogIdentityAndRuntimeInvariants(t *testing.T) {
 func TestCatalogAppNamesMatchAuthoredAgents(t *testing.T) {
 	appNames := map[string]string{
 		"travel": travel.AppName, "grocery": grocery.AppName, "fitness": fitness.AppName,
-		"wellness": wellness.AppName,
-		"jobs":     jobs.AppName, "interview": interview.AppName,
+		"wellness": wellness.AppName, "interview": interview.AppName,
 	}
 	for _, spec := range catalog.All() {
 		if got := appNames[spec.Route]; got != spec.AppName {

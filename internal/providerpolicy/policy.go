@@ -17,7 +17,7 @@ type Workload string
 const (
 	Fitness Workload = "fitness"
 	Grocery Workload = "grocery"
-	// Career is shared by the jobs and interview agents.
+	// Career is the interview agent's workload.
 	Career   Workload = "career"
 	Travel   Workload = "travel"
 	Wellness Workload = "wellness"
@@ -51,7 +51,7 @@ func Agent(workload Workload) (Policy, error) {
 			missingProviderMessage: "GROQ_API_KEY is required to configure the grocery agent",
 		}, nil
 	case Career:
-		return openRouterLight("OPENROUTER_API_KEY is required to configure the jobs and interview agents", "groq"), nil
+		return openRouterLight("OPENROUTER_API_KEY is required to configure the interview agent", "groq"), nil
 	case Travel:
 		return openRouterLight("OPENROUTER_API_KEY is required to configure the travel agent", "groq"), nil
 	case Wellness:

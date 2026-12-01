@@ -58,9 +58,9 @@ func TestSpecialistsRejectMissingOrMismatchedBindings(t *testing.T) {
 	}
 
 	specialists = testSpecialists(t)
-	specialists.Jobs.Agent = namedAgent(t, "wrong_name")
-	if _, err := specialists.Registry(); err == nil || !strings.Contains(err.Error(), "jobs_agent") {
-		t.Fatalf("mismatched jobs error = %v", err)
+	specialists.Fitness.Agent = namedAgent(t, "wrong_name")
+	if _, err := specialists.Registry(); err == nil || !strings.Contains(err.Error(), "fitness_agent") {
+		t.Fatalf("mismatched fitness error = %v", err)
 	}
 
 	specialists = testSpecialists(t)
@@ -78,8 +78,7 @@ func testSpecialists(t *testing.T) Specialists {
 	}
 	return Specialists{
 		Travel: bindings["travel"], Grocery: bindings["grocery"], Fitness: bindings["fitness"],
-		Wellness: bindings["wellness"],
-		Jobs:     bindings["jobs"], Interview: bindings["interview"],
+		Wellness: bindings["wellness"], Interview: bindings["interview"],
 	}
 }
 

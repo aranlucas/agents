@@ -8,7 +8,6 @@ import (
 	"github.com/aranlucas/agents/internal/agents/fitness"
 	"github.com/aranlucas/agents/internal/agents/grocery"
 	"github.com/aranlucas/agents/internal/agents/interview"
-	"github.com/aranlucas/agents/internal/agents/jobs"
 	"github.com/aranlucas/agents/internal/agents/travel"
 	"github.com/aranlucas/agents/internal/agents/wellness"
 	"github.com/aranlucas/agents/internal/bootstrap"
@@ -53,7 +52,7 @@ func BuildSpecialists(ctx context.Context, rt *Runtime, toolsets ...tool.Toolset
 		}
 	}()
 
-	// Jobs and interview share one model for their longer conversations.
+	// The interview agent uses a single model without fallbacks.
 	careerProvider, err := providerpolicy.ResolveAgent(cfg.Providers, providerpolicy.Career)
 	if err != nil {
 		return nil, fmt.Errorf("configure career model: %w", err)
@@ -74,7 +73,7 @@ func BuildSpecialists(ctx context.Context, rt *Runtime, toolsets ...tool.Toolset
 	}
 
 	var (
-		jobsAgent, interviewAgent                        agent.Agent
+		interviewAgent                                   agent.Agent
 		travelAgent, fitnessAgent                        agent.Agent
 		fitnessTaskAgent, groceryAgent, groceryTaskAgent agent.Agent
 		fitnessModel                                     model.LLM
@@ -88,10 +87,6 @@ func BuildSpecialists(ctx context.Context, rt *Runtime, toolsets ...tool.Toolset
 			return nil
 		})
 	}
-	build("jobs agent", func() (err error) {
-		jobsAgent, err = jobs.New(careerModel, rt.Brave, webLoader, toolsets...)
-		return err
-	})
 	build("interview agent", func() (err error) {
 		interviewAgent, err = interview.New(careerModel, toolsets...)
 		return err
@@ -141,7 +136,6 @@ func BuildSpecialists(ctx context.Context, rt *Runtime, toolsets ...tool.Toolset
 		Grocery:   bootstrap.Binding{Agent: groceryAgent, StateDefaults: grocery.StateDefaults},
 		Fitness:   bootstrap.Binding{Agent: fitnessAgent, StateDefaults: fitness.StateDefaults},
 		Wellness:  bootstrap.Binding{Agent: wellnessAgent, StateDefaults: wellness.StateDefaults},
-		Jobs:      bootstrap.Binding{Agent: jobsAgent, StateDefaults: jobs.StateDefaults},
 		Interview: bootstrap.Binding{Agent: interviewAgent, StateDefaults: interview.StateDefaults},
 	}
 	complete = true
