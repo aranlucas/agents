@@ -109,8 +109,8 @@ func (k *Kroger) Tools(ctx agent.ReadonlyContext) ([]tool.Tool, error) {
 
 func nativeShoppingKrogerTool(name string) bool {
 	switch name {
-	case "search_products", "get_product", "search_stores", "get_store", "shop_for_items",
-		"create_shopping_list", "add_shopping_list_to_cart", "view_cart", "get_weekly_deals":
+	case "search_products", "search_stores", "shop_for_items",
+		"create_shopping_list", "add_shopping_list_to_cart", "get_weekly_deals":
 		return true
 	default:
 		return false
