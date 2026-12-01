@@ -21,8 +21,16 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        id: go
         with:
           go-version-file: go.mod
+      # Go trims unused entries after five days. On a fresh runner, lint can
+      # otherwise evict restored release-build objects before make build runs.
+      - name: Refresh old entries in the restored Go build cache
+        if: steps.go.outputs.cache-hit == 'true'
+        env:
+          GOCACHE: ${{ steps.go.outputs.GOCACHE }}
+        run: find "$GOCACHE" -mindepth 2 -mtime +3 -exec touch -m {} +
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           version: v2.15.0
