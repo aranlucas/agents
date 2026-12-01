@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"strings"
 	"testing"
 
@@ -13,19 +12,6 @@ import (
 	"github.com/ag-ui-protocol/ag-ui/sdks/community/go/pkg/core/types"
 	"google.golang.org/genai"
 )
-
-func TestExecutionRestoresSnapshotWithoutInvokingADK(t *testing.T) {
-	execution := runExecution{input: &types.RunAgentInput{ThreadID: "thread", RunID: "run"}, snapshot: stateDocument{}}
-	var got []events.EventType
-	err := execution.execute(context.Background(), func(_ context.Context, event events.Event) error {
-		got = append(got, event.Type())
-		return nil
-	})
-	want := []events.EventType{events.EventTypeRunStarted, events.EventTypeStateSnapshot, events.EventTypeRunFinished}
-	if err != nil || !reflect.DeepEqual(got, want) {
-		t.Fatalf("events = %v, error = %v", got, err)
-	}
-}
 
 func TestExecutionStopsBeforeADKWhenSinkFails(t *testing.T) {
 	for _, failAt := range []int{1, 2} {

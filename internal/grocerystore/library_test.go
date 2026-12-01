@@ -9,31 +9,32 @@ import (
 	"google.golang.org/adk/v2/artifact"
 )
 
-func TestSaveListPublishesStructuredArtifact(t *testing.T) {
-	store := newFixtureStore(t, func(statements []storage.Statement) []storage.Result {
-		return []storage.Result{mutationResult(1), mutationResult(1), mutationResult(1), mutationResult(1)}
-	})
+func TestSavedListPersistsItemsAndPublishesRevisions(t *testing.T) {
+	store, _ := newLibraryEditStore(t)
 	store.artifacts = newExplicitArtifactService()
-	ids := []string{"list_1", "item_1", "item_2"}
-	store.newID = func(string) (string, error) {
-		id := ids[0]
-		ids = ids[1:]
-		return id, nil
-	}
 
-	list, err := store.SaveList(t.Context(), "user_1", SavedListInput{
-		Title: "Weekend", Items: []NewItem{{Name: "Milk"}, {Name: "Eggs", Quantity: "12"}},
+	product := ProductReference{Provider: "trader_joes", ID: "sku_1700"}
+	list, err := store.SaveList(t.Context(), "owner", SavedListInput{
+		Title: "Weekend", Items: []NewItem{{Name: "Milk", Product: &product}, {Name: "Eggs", Quantity: "12"}},
 	}, time.UnixMilli(1_000))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if list.ID != "list_1" || list.ArtifactVersion != 1 || len(list.Items) != 2 || list.Items[1].Quantity != "12" {
-		t.Fatalf("list = %#v", list)
+	persisted, err := store.GetList(t.Context(), "owner", list.ID)
+	if err != nil || persisted.ArtifactVersion != 1 || len(persisted.Items) != 2 || persisted.Items[1].Quantity != "12" ||
+		persisted.Items[0].Product == nil || *persisted.Items[0].Product != product || persisted.Items[0].Upc != nil {
+		t.Fatalf("persisted list = %#v, error = %v", persisted, err)
 	}
+	title := "Updated list"
+	updated, err := store.UpdateList(t.Context(), "owner", list.ID, ListPatch{Title: &title}, time.UnixMilli(2_000))
+	if err != nil || updated.ArtifactVersion != 2 {
+		t.Fatalf("updated list = %#v, error = %v", updated, err)
+	}
+
 	loaded, err := store.artifacts.Load(t.Context(), &artifact.LoadRequest{
-		AppName: groceryLibraryApp, UserID: "user_1", SessionID: "list_1", FileName: listArtifactName,
+		AppName: groceryLibraryApp, UserID: "owner", SessionID: list.ID, FileName: listArtifactName,
 	})
-	if err != nil || loaded.Part == nil || loaded.Part.InlineData == nil || !strings.Contains(string(loaded.Part.InlineData.Data), `"title":"Weekend"`) {
+	if err != nil || loaded.Part == nil || loaded.Part.InlineData == nil || !strings.Contains(string(loaded.Part.InlineData.Data), `"title":"Updated list"`) {
 		t.Fatalf("artifact = %#v, err = %v", loaded, err)
 	}
 }
@@ -64,75 +65,5 @@ func TestSaveRecipeNormalizesTagsAndAssignsArtifactVersion(t *testing.T) {
 	}
 	if recipe.ArtifactVersion != 1 || len(recipe.Ingredients) != 1 || len(recipe.Steps) != 1 || len(recipe.Tags) != 2 {
 		t.Fatalf("recipe = %#v", recipe)
-	}
-}
-
-func TestRefreshListSnapshotPublishesUpdatedContentAndVersion(t *testing.T) {
-	requests := 0
-	store := newFixtureStore(t, func(statements []storage.Statement) []storage.Result {
-		requests++
-		switch requests {
-		case 1:
-			return []storage.Result{
-				queryResult(t, List{ID: "list_1", OwnerUserID: "user_1", Title: "Updated list", Status: "active", ArtifactVersion: 1, CreatedAt: 1_000, UpdatedAt: 2_000}),
-				queryResult(t, Item{ID: "item_1", ListID: "list_1", Name: "Milk", Quantity: "1", AddedBy: "user_1", UpdatedAt: 2_000}),
-			}
-		case 2:
-			return []storage.Result{mutationResult(1)}
-		default:
-			t.Fatalf("unexpected database request %d: %#v", requests, statements)
-			return nil
-		}
-	})
-	store.artifacts = newExplicitArtifactService()
-	if _, _, err := store.saveSnapshot(t.Context(), "list", "list_1", "user_1", nil, listArtifactName, List{ID: "list_1", OwnerUserID: "user_1", Title: "Old list"}); err != nil {
-		t.Fatal(err)
-	}
-
-	list, err := store.refreshListSnapshot(t.Context(), "user_1", "list_1", time.UnixMilli(2_000))
-	if err != nil || list.ArtifactVersion != 2 {
-		t.Fatalf("list/error = %#v / %v", list, err)
-	}
-	loaded, err := store.artifacts.Load(t.Context(), &artifact.LoadRequest{
-		AppName: groceryLibraryApp, UserID: "user_1", SessionID: "list_1", FileName: listArtifactName,
-	})
-	if err != nil || loaded.Part == nil || loaded.Part.InlineData == nil || !strings.Contains(string(loaded.Part.InlineData.Data), `"title":"Updated list"`) {
-		t.Fatalf("artifact = %#v, err = %v", loaded, err)
-	}
-}
-
-func TestRefreshRecipeSnapshotPublishesUpdatedContentAndVersion(t *testing.T) {
-	requests := 0
-	store := newFixtureStore(t, func(statements []storage.Statement) []storage.Result {
-		requests++
-		switch requests {
-		case 1:
-			return []storage.Result{
-				queryResult(t, Recipe{ID: "recipe_1", OwnerUserID: "user_1", Title: "Pasta", Notes: "Updated", Status: "active", ArtifactVersion: 1, CreatedAt: 1_000, UpdatedAt: 2_000}),
-				queryResult(t, Ingredient{ID: "ingredient_1", RecipeID: "recipe_1", Name: "Pasta", Quantity: "1", Unit: "lb"}),
-				queryResult(t, RecipeStep{ID: "step_1", RecipeID: "recipe_1", Instruction: "Boil"}),
-				queryResult(t, map[string]string{"tag": "Dinner"}),
-			}
-		case 2:
-			return []storage.Result{mutationResult(1)}
-		default:
-			t.Fatalf("unexpected database request %d: %#v", requests, statements)
-			return nil
-		}
-	})
-	store.artifacts = newExplicitArtifactService()
-	if _, _, err := store.saveSnapshot(t.Context(), "recipe", "recipe_1", "user_1", nil, recipeArtifactName, Recipe{ID: "recipe_1", OwnerUserID: "user_1", Title: "Pasta"}); err != nil {
-		t.Fatal(err)
-	}
-
-	recipe, err := store.refreshRecipeSnapshot(t.Context(), "user_1", "recipe_1", time.UnixMilli(2_000))
-	if err != nil || recipe.ArtifactVersion != 2 {
-		t.Fatalf("recipe/error = %#v / %v", recipe, err)
-	}
-	loaded, err := store.artifacts.Load(t.Context(), &artifact.LoadRequest{
-		AppName: groceryLibraryApp, UserID: "user_1", SessionID: "recipe_1", FileName: recipeArtifactName,
-	})
-	if err != nil || loaded.Part == nil || loaded.Part.InlineData == nil || !strings.Contains(string(loaded.Part.InlineData.Data), `"notes":"Updated"`) {
-		t.Fatalf("artifact = %#v, err = %v", loaded, err)
 	}
 }

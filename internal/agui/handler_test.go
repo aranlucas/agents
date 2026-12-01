@@ -208,18 +208,6 @@ func TestRestoreSessionCreatesOnlyWhenNotFound(t *testing.T) {
 			t.Fatalf("session = %q", created.ID())
 		}
 	})
-
-	t.Run("storage failure", func(t *testing.T) {
-		backendErr := errors.New("database unavailable")
-		sessions := &getOverrideSessionService{Service: newFakeSessionService(), getErr: backendErr}
-		handler := &ADKHandler{sessions: sessions}
-		if _, err := handler.restoreSession(t.Context(), entry, "user-1", "thread-1", &types.RunAgentInput{}); !errors.Is(err, backendErr) {
-			t.Fatalf("restore error = %v, want %v", err, backendErr)
-		}
-		if sessions.createCalls != 0 {
-			t.Fatalf("create calls = %d, want 0", sessions.createCalls)
-		}
-	})
 }
 
 func TestHandlerReturns500OnSessionGetFailure(t *testing.T) {

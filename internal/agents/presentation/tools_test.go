@@ -71,30 +71,9 @@ func TestBuildPresentationRejectsInvalidDeckBeforePublication(t *testing.T) {
 	}
 }
 
-func TestUpdateSlidePreservesUntouchedFieldsAndMissingDoesNotMutate(t *testing.T) {
-	state := newPresentationState(Slide{ID: "a", Type: "content", Heading: "Old", Body: "Keep", Notes: "Notes"})
-	heading := "New"
-	result, _ := updateSlide(&state, UpdateSlideArgs{SlideID: "a", Heading: &heading})
-	if !result.OK {
-		t.Fatalf("UpdateSlide() = %#v", result)
-	}
-	slide := state.Slides[0]
-	if slide.Heading != "New" || slide.Body != "Keep" || slide.Notes != "Notes" || slide.Type != "content" {
-		t.Fatalf("slide = %#v", slide)
-	}
-	snapshot := state
-	result, _ = updateSlide(&state, UpdateSlideArgs{SlideID: "missing", Heading: &heading})
-	if result.OK || result.Error.Code != "slide_not_found" {
-		t.Fatalf("missing result = %#v", result)
-	}
-	if !equalJSON(snapshot, state) {
-		t.Fatal("missing update mutated state")
-	}
-}
-
 func TestRevisePresentationAppliesAllChangesAtomically(t *testing.T) {
 	state := newPresentationState(
-		Slide{ID: "a", Type: "title", Heading: "Old title", Body: "Keep"},
+		Slide{ID: "a", Type: "title", Heading: "Old title", Body: "Keep", Notes: "Welcome"},
 		Slide{ID: "b", Type: "content", Heading: "Old problem", Body: "Old body"},
 		Slide{ID: "c", Type: "content", Heading: "Delete me"},
 	)
@@ -123,6 +102,9 @@ func TestRevisePresentationAppliesAllChangesAtomically(t *testing.T) {
 	if state.Slides[0].ID != "b" || state.Slides[0].Body != body || state.Slides[1].ID != "a" || state.Slides[1].Heading != title {
 		t.Fatalf("slides = %#v", state.Slides)
 	}
+	if state.Slides[1].Type != "title" || state.Slides[1].Body != "Keep" || state.Slides[1].Notes != "Welcome" {
+		t.Fatalf("revision overwrote untouched fields: %#v", state.Slides[1])
+	}
 	if state.ReviewSummary != "Updated both remaining slides." || state.Status != StatusReady {
 		t.Fatalf("state = %#v", state)
 	}
@@ -145,32 +127,7 @@ func TestRevisePresentationFailureLeavesStateUnchanged(t *testing.T) {
 	}
 }
 
-func TestCreateDeleteAndReadyWorkflow(t *testing.T) {
-	state := Defaults()
-	_, _ = setMeta(&state, SetMetaArgs{Title: "Demo", Theme: "light"})
-	created, err := createSlide(&state, CreateSlideArgs{Heading: "Intro", SlideType: "title"})
-	if err != nil || !created.OK || created.SlideID == "" {
-		t.Fatalf("CreateSlide() = %#v, %v", created, err)
-	}
-	if len(state.Slides) != 1 || state.ActiveSlideIndex != 0 || state.Status != "drafting" {
-		t.Fatalf("state = %#v", state)
-	}
-	deleted, _ := deleteSlide(&state, SlideIDArgs{SlideID: created.SlideID})
-	if !deleted.OK || len(state.Slides) != 0 {
-		t.Fatalf("DeleteSlide() = %#v", deleted)
-	}
-	notReady, _ := markReady(&state, ReadyArgs{Summary: "Looks good", ExpectedSlideCount: 1})
-	if notReady.OK || notReady.Error == nil || notReady.Error.Code != "slide_count_mismatch" || state.Status == StatusReady {
-		t.Fatalf("empty deck ready/state = %#v/%#v", notReady, state)
-	}
-	_, _ = createSlide(&state, CreateSlideArgs{Heading: "Intro", SlideType: "title"})
-	ready, _ := markReady(&state, ReadyArgs{Summary: "Looks good", ExpectedSlideCount: 1})
-	if !ready.OK || state.Status != "ready" || state.ReviewSummary != "Looks good" {
-		t.Fatalf("ready/state = %#v/%#v", ready, state)
-	}
-}
-
-func TestReadyRejectsMissingTitleAndEmptySlides(t *testing.T) {
+func TestReadyRejectsIncompleteDecks(t *testing.T) {
 	state := Defaults()
 	state.Slides = []Slide{{ID: "empty", Type: "content"}}
 	missingTitle, _ := markReady(&state, ReadyArgs{ExpectedSlideCount: 1})
@@ -178,6 +135,10 @@ func TestReadyRejectsMissingTitleAndEmptySlides(t *testing.T) {
 		t.Fatalf("missing title result = %#v", missingTitle)
 	}
 	state.Title = "Deck"
+	missingSlide, _ := markReady(&state, ReadyArgs{ExpectedSlideCount: 2})
+	if missingSlide.OK || missingSlide.Error == nil || missingSlide.Error.Code != "slide_count_mismatch" || state.Status == StatusReady {
+		t.Fatalf("missing slide result/state = %#v/%#v", missingSlide, state)
+	}
 	emptySlide, _ := markReady(&state, ReadyArgs{ExpectedSlideCount: 1})
 	if emptySlide.OK || emptySlide.Error == nil || emptySlide.Error.Code != "empty_slide" || state.Status == StatusReady {
 		t.Fatalf("empty slide result/state = %#v/%#v", emptySlide, state)

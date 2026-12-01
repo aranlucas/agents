@@ -111,8 +111,9 @@ func TestUpdateListCanClearItemsWhileRenaming(t *testing.T) {
 func TestAddMixedItemsReturnsPersistedPositions(t *testing.T) {
 	store, _ := newLibraryEditStore(t)
 	t.Cleanup(func() { _ = store.Close() })
+	upc := "00011110042908"
 	items, err := store.AddItems(t.Context(), "owner", "list_1", []NewItem{
-		{Name: "Bread", Product: &ProductReference{Provider: "kroger", ID: "bread"}},
+		{Name: "Bread", Upc: &upc},
 		{Name: "Eggs"},
 		{Name: "Rice", Product: &ProductReference{Provider: "other", ID: "rice"}},
 	}, time.UnixMilli(2000))
@@ -131,8 +132,13 @@ func TestAddMixedItemsReturnsPersistedPositions(t *testing.T) {
 			t.Fatalf("item %d = %#v, persisted = %#v", i, item, list.Items[i+1])
 		}
 	}
-	if items[0].Product == nil || items[0].Product.ID != "bread" || items[1].Product != nil || items[2].Product == nil || items[2].Product.Provider != "other" {
-		t.Fatalf("identities = %#v", items)
+	for _, batch := range [][]Item{items, list.Items[1:]} {
+		if batch[0].Upc == nil || *batch[0].Upc != upc ||
+			batch[0].Product == nil || *batch[0].Product != (ProductReference{Provider: "kroger", ID: upc}) ||
+			batch[1].Product != nil || batch[2].Upc != nil ||
+			batch[2].Product == nil || *batch[2].Product != (ProductReference{Provider: "other", ID: "rice"}) {
+			t.Fatalf("item identities = %#v", batch)
+		}
 	}
 }
 

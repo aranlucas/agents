@@ -49,7 +49,7 @@ func TestMCPMetadataAndConnectionsFollowRunLifetime(t *testing.T) {
 			var mu sync.Mutex
 			var metas []map[string]any
 			var authorizations []string
-			initializations, deletions := 0, 0
+			initializations, discoveries, deletions := 0, 0, 0
 			server := mcp.NewServer(&mcp.Implementation{Name: "fixture", Version: "1"}, nil)
 			mcp.AddTool(server, &mcp.Tool{Name: "get_weekly_deals", Description: "fixture"}, func(_ context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, map[string]any, error) {
 				mu.Lock()
@@ -74,10 +74,12 @@ func TestMCPMetadataAndConnectionsFollowRunLifetime(t *testing.T) {
 					_ = req.Body.Close()
 					req.Body = io.NopCloser(strings.NewReader(string(encoded)))
 					mu.Lock()
-					if body["method"] == "initialize" {
+					switch body["method"] {
+					case "initialize":
 						initializations++
-					}
-					if body["method"] == "tools/call" {
+					case "tools/list":
+						discoveries++
+					case "tools/call":
 						authorizations = append(authorizations, req.Header.Get("Authorization"))
 					}
 					mu.Unlock()
@@ -140,6 +142,9 @@ func TestMCPMetadataAndConnectionsFollowRunLifetime(t *testing.T) {
 			}
 			if initializations != wantConnections || deletions != wantConnections {
 				t.Errorf("connections opened/closed = %d/%d, want %d", initializations, deletions, wantConnections)
+			}
+			if name == "travel" && discoveries != 1 {
+				t.Errorf("travel tool discovery requests = %d, want 1 across both runs", discoveries)
 			}
 			if len(metas) != 2 || metas[0]["agents/invocation_id"] == metas[1]["agents/invocation_id"] || metas[0]["traceparent"] == metas[1]["traceparent"] {
 				t.Fatalf("metadata = %#v", metas)

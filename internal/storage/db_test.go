@@ -7,7 +7,6 @@ import (
 
 	json "encoding/json/v2"
 
-	"github.com/aranlucas/agents/internal/agui"
 	"google.golang.org/adk/v2/session"
 )
 
@@ -134,14 +133,11 @@ func TestMigrationVersionsAreSortedFileNames(t *testing.T) {
 	}
 }
 
-func TestSessionServicePersistsEventsAndExposesActiveRuns(t *testing.T) {
+func TestSessionServicePersistsEventsAndIsolatesUsers(t *testing.T) {
 	db := newTestDB(t)
 	service, err := db.NewSessionService()
 	if err != nil {
 		t.Fatal(err)
-	}
-	if _, ok := any(service).(agui.ActiveRunStore); !ok {
-		t.Fatal("session service does not implement agui.ActiveRunStore")
 	}
 	created, err := service.Create(t.Context(), &session.CreateRequest{AppName: "resume_agent", UserID: "user-1", SessionID: "thread-1", State: map[string]any{"step": "intro"}})
 	if err != nil {

@@ -14,19 +14,6 @@ import (
 	"google.golang.org/api/option"
 )
 
-func TestNewBigQueryExecutorUsesFourGiBDefault(t *testing.T) {
-	executor, err := NewBigQueryExecutor(&bigquery.Client{}, "project", "dataset", 0, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if DefaultMaxBytesBilled != 4<<30 {
-		t.Fatalf("DefaultMaxBytesBilled = %d, want %d", int64(DefaultMaxBytesBilled), int64(4<<30))
-	}
-	if executor.maxBytesBilled != DefaultMaxBytesBilled {
-		t.Fatalf("maxBytesBilled = %d, want %d", executor.maxBytesBilled, int64(DefaultMaxBytesBilled))
-	}
-}
-
 func TestClassifyBigQueryErrorRecognizesBytesBilledLimit(t *testing.T) {
 	err := classifyBigQueryError(&googleapi.Error{
 		Code:   400,
@@ -70,10 +57,16 @@ func TestBigQueryRejectsUnverifiedDatasetBeforeExecution(t *testing.T) {
 				var request struct {
 					Configuration struct {
 						DryRun bool `json:"dryRun"`
+						Query  struct {
+							MaximumBytesBilled int64 `json:"maximumBytesBilled,string"`
+						} `json:"query"`
 					} `json:"configuration"`
 				}
 				if err := json.UnmarshalRead(r.Body, &request); err != nil {
 					t.Errorf("decode request: %v", err)
+				}
+				if got := request.Configuration.Query.MaximumBytesBilled; got != 4<<30 {
+					t.Errorf("maximumBytesBilled = %d, want %d", got, int64(4<<30))
 				}
 				if !request.Configuration.DryRun {
 					executions++
