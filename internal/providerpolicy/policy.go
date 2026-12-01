@@ -20,7 +20,6 @@ const (
 	// Career is shared by the jobs and interview agents.
 	Career   Workload = "career"
 	Travel   Workload = "travel"
-	Trends   Workload = "trends"
 	Wellness Workload = "wellness"
 
 	groqResponsesModel  = "openai/gpt-oss-120b"
@@ -55,8 +54,6 @@ func Agent(workload Workload) (Policy, error) {
 		return openRouterLight("OPENROUTER_API_KEY is required to configure the jobs and interview agents", "groq"), nil
 	case Travel:
 		return openRouterLight("OPENROUTER_API_KEY is required to configure the travel agent", "groq"), nil
-	case Trends:
-		return groqStandard("GROQ_API_KEY is required to configure the trends agent"), nil
 	case Wellness:
 		return groqStandard("GROQ_API_KEY is required to configure the wellness agent"), nil
 	default:

@@ -82,7 +82,6 @@ func TestLoadProductionFailsClosed(t *testing.T) {
 	base["CLERK_ISSUER"] = "https://clerk.example.com"
 
 	for name, mutate := range map[string]func(map[string]string){
-		"missing Google key": func(env map[string]string) { delete(env, "GOOGLE_APPLICATION_CREDENTIALS_JSON") },
 		"missing origins":    func(env map[string]string) { delete(env, "ALLOWED_ORIGINS") },
 		"HTTP origin":        func(env map[string]string) { env["ALLOWED_ORIGINS"] = "http://agents.example.com" },
 		"missing Clerk JWKS": func(env map[string]string) { delete(env, "CLERK_JWKS_URL") },
@@ -173,15 +172,8 @@ func TestLoadIntegrationsDefaultsAndValidation(t *testing.T) {
 	if err != nil || integrations.KrogerMCPURL != defaultKrogerMCPURL || integrations.TRVLMCPURL != defaultTRVLMCPURL {
 		t.Fatalf("defaults = %#v, %v", integrations, err)
 	}
-	env := map[string]string{"GOOGLE_APPLICATION_CREDENTIALS_JSON": `{"project_id":"billing-project"}`}
-	integrations, err = LoadIntegrations(func(key string) string { return env[key] })
-	if err != nil || integrations.GoogleProjectID != "billing-project" {
-		t.Fatalf("service account = %#v, %v", integrations, err)
-	}
 	for name, bad := range map[string][2]string{
-		"credentials without project": {"GOOGLE_APPLICATION_CREDENTIALS_JSON", `{}`},
-		"credentials not JSON":        {"GOOGLE_APPLICATION_CREDENTIALS_JSON", `nope`},
-		"plain HTTP MCP":              {"KROGER_MCP_URL", "http://example.com/mcp"},
+		"plain HTTP MCP": {"KROGER_MCP_URL", "http://example.com/mcp"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if _, err := LoadIntegrations(func(key string) string { return map[string]string{bad[0]: bad[1]}[key] }); err == nil {
@@ -199,9 +191,8 @@ func mapsClone(source map[string]string) map[string]string {
 
 func requiredEnv() map[string]string {
 	return map[string]string{
-		"APP_ENV":                             "test",
-		"GEMINI_API_KEY":                      "gemini",
-		"GOOGLE_APPLICATION_CREDENTIALS_JSON": `{"project_id":"project"}`,
+		"APP_ENV":        "test",
+		"GEMINI_API_KEY": "gemini",
 	}
 }
 

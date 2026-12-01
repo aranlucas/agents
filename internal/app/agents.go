@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 
@@ -11,20 +10,16 @@ import (
 	"github.com/aranlucas/agents/internal/agents/interview"
 	"github.com/aranlucas/agents/internal/agents/jobs"
 	"github.com/aranlucas/agents/internal/agents/travel"
-	"github.com/aranlucas/agents/internal/agents/trends"
 	"github.com/aranlucas/agents/internal/agents/wellness"
 	"github.com/aranlucas/agents/internal/bootstrap"
 	"github.com/aranlucas/agents/internal/common"
-	"github.com/aranlucas/agents/internal/config"
 	"github.com/aranlucas/agents/internal/providerpolicy"
 	"github.com/aranlucas/agents/internal/providers/openai"
 
-	"cloud.google.com/go/bigquery"
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/adk/v2/tool"
-	"google.golang.org/api/option"
 )
 
 // Specialists holds every built agent plus resources that must be released
@@ -82,7 +77,6 @@ func BuildSpecialists(ctx context.Context, rt *Runtime, toolsets ...tool.Toolset
 		jobsAgent, interviewAgent                        agent.Agent
 		travelAgent, fitnessAgent                        agent.Agent
 		fitnessTaskAgent, groceryAgent, groceryTaskAgent agent.Agent
-		trendsAgent                                      agent.Agent
 		fitnessModel                                     model.LLM
 	)
 	var builds errgroup.Group
@@ -133,26 +127,6 @@ func BuildSpecialists(ctx context.Context, rt *Runtime, toolsets ...tool.Toolset
 		groceryTaskAgent, err = grocery.NewTaskWithLibrary(m, krogerClient, rt.Brave, webLoader, rt.Groceries, toolsets...)
 		return err
 	})
-	build("trends agent", func() error {
-		m, err := agentModel(providerpolicy.Trends)
-		if err != nil {
-			return err
-		}
-		client, err := trendsBigQueryClient(ctx, integrations)
-		if err != nil {
-			return err
-		}
-		executor, err := trends.NewBigQueryExecutor(client, "bigquery-public-data", "google_trends", trends.DefaultMaxBytesBilled, 30*time.Second)
-		if err != nil {
-			return fmt.Errorf("configure trends BigQuery executor: %w", err)
-		}
-		generator, err := trends.NewGenerator(m)
-		if err != nil {
-			return fmt.Errorf("build trends generator agent: %w", err)
-		}
-		trendsAgent, err = trends.New(m, generator, executor, rt.Brave, toolsets...)
-		return err
-	})
 	err = builds.Wait()
 	result := &Specialists{close: trvl.Close}
 	if err != nil {
@@ -167,25 +141,9 @@ func BuildSpecialists(ctx context.Context, rt *Runtime, toolsets ...tool.Toolset
 		Grocery:   bootstrap.Binding{Agent: groceryAgent, StateDefaults: grocery.StateDefaults},
 		Fitness:   bootstrap.Binding{Agent: fitnessAgent, StateDefaults: fitness.StateDefaults},
 		Wellness:  bootstrap.Binding{Agent: wellnessAgent, StateDefaults: wellness.StateDefaults},
-		Trends:    bootstrap.Binding{Agent: trendsAgent, StateDefaults: trends.StateDefaults},
 		Jobs:      bootstrap.Binding{Agent: jobsAgent, StateDefaults: jobs.StateDefaults},
 		Interview: bootstrap.Binding{Agent: interviewAgent, StateDefaults: interview.StateDefaults},
 	}
 	complete = true
 	return result, nil
-}
-
-// trendsBigQueryClient builds the BigQuery client billed to the service
-// account's own project. The queried dataset
-// (bigquery-public-data.google_trends) is a separate, hardcoded allowlist
-// enforced by trends.NewBigQueryExecutor.
-func trendsBigQueryClient(ctx context.Context, integrations config.Integrations) (*bigquery.Client, error) {
-	if integrations.GoogleCredentialsJSON == "" {
-		return nil, errors.New("GOOGLE_APPLICATION_CREDENTIALS_JSON is required to configure the trends agent's BigQuery client")
-	}
-	client, err := bigquery.NewClient(ctx, integrations.GoogleProjectID, option.WithAuthCredentialsJSON(option.ServiceAccount, []byte(integrations.GoogleCredentialsJSON)))
-	if err != nil {
-		return nil, fmt.Errorf("configure BigQuery client: %w", err)
-	}
-	return client, nil
 }

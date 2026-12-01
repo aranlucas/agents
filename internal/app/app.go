@@ -96,7 +96,7 @@ func (rt *Runtime) Close() error {
 func ValidateProviders(providers map[string]config.Provider) error {
 	for _, workload := range []providerpolicy.Workload{
 		providerpolicy.Career, providerpolicy.Travel, providerpolicy.Fitness,
-		providerpolicy.Grocery, providerpolicy.Trends,
+		providerpolicy.Grocery,
 	} {
 		if _, err := providerpolicy.ResolveAgent(providers, workload); err != nil {
 			return fmt.Errorf("%s: %w", workload, err)

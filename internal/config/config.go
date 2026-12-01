@@ -4,7 +4,6 @@
 package config
 
 import (
-	json "encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/url"
@@ -46,7 +45,6 @@ var Keys = []Key{
 	{Name: "NVIDIA_NIM_API_KEY", Railway: true},
 	{Name: "OPENROUTER_API_KEY", Railway: true},
 	{Name: "BRAVE_API_KEY", Railway: true},
-	{Name: "GOOGLE_APPLICATION_CREDENTIALS_JSON", Railway: true},
 	{Name: "KROGER_MCP_URL"},
 	{Name: "TRVL_MCP_URL"},
 	{Name: "SENTRY_DSN", Railway: true},
@@ -94,13 +92,9 @@ type HTTP struct {
 
 // Integrations holds third-party endpoints and credentials used by agents.
 type Integrations struct {
-	BraveAPIKey string
-	// GoogleCredentialsJSON is a service-account key; GoogleProjectID is its
-	// project_id, which bills the trends agent's BigQuery queries.
-	GoogleCredentialsJSON string
-	GoogleProjectID       string
-	KrogerMCPURL          string
-	TRVLMCPURL            string
+	BraveAPIKey  string
+	KrogerMCPURL string
+	TRVLMCPURL   string
 }
 
 // Environment identifies the runtime safety profile. It is intentionally
@@ -160,15 +154,6 @@ func Load(getenv func(string) string) (Config, error) {
 	if cfg.ClerkJWKS, cfg.ClerkIssuer, err = loadClerk(getenv, cfg.Environment); err != nil {
 		return Config{}, err
 	}
-	if cfg.Environment.IsProduction() {
-		for _, required := range []struct{ name, value string }{
-			{"GOOGLE_APPLICATION_CREDENTIALS_JSON", cfg.Integrations.GoogleCredentialsJSON},
-		} {
-			if required.value == "" {
-				return Config{}, fmt.Errorf("%s is required in production", required.name)
-			}
-		}
-	}
 	return cfg, nil
 }
 
@@ -224,19 +209,9 @@ func LoadIntegrations(getenv func(string) string) (Integrations, error) {
 
 func loadIntegrations(getenv func(string) string) (Integrations, error) {
 	result := Integrations{
-		BraveAPIKey:           env(getenv, "BRAVE_API_KEY"),
-		GoogleCredentialsJSON: env(getenv, "GOOGLE_APPLICATION_CREDENTIALS_JSON"),
-		KrogerMCPURL:          envDefault(getenv, "KROGER_MCP_URL", defaultKrogerMCPURL),
-		TRVLMCPURL:            envDefault(getenv, "TRVL_MCP_URL", defaultTRVLMCPURL),
-	}
-	if result.GoogleCredentialsJSON != "" {
-		var account struct {
-			ProjectID string `json:"project_id"`
-		}
-		if json.Unmarshal([]byte(result.GoogleCredentialsJSON), &account) != nil || account.ProjectID == "" {
-			return Integrations{}, errors.New("GOOGLE_APPLICATION_CREDENTIALS_JSON must contain a valid service account with project_id")
-		}
-		result.GoogleProjectID = account.ProjectID
+		BraveAPIKey:  env(getenv, "BRAVE_API_KEY"),
+		KrogerMCPURL: envDefault(getenv, "KROGER_MCP_URL", defaultKrogerMCPURL),
+		TRVLMCPURL:   envDefault(getenv, "TRVL_MCP_URL", defaultTRVLMCPURL),
 	}
 	for name, raw := range map[string]string{"KROGER_MCP_URL": result.KrogerMCPURL, "TRVL_MCP_URL": result.TRVLMCPURL} {
 		if err := validateHTTPSURL(name, raw); err != nil {

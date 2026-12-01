@@ -23,7 +23,6 @@ var specs = [...]Spec{
 	{ClientID: "grocery", Route: "grocery", AppName: "grocery_agent", Timeout: 3 * time.Minute, Eval: true},
 	{ClientID: "fitness", Route: "fitness", AppName: "fitness_agent", Timeout: 3 * time.Minute, Eval: true},
 	{ClientID: "wellness", Route: "wellness", AppName: "wellness_agent", Timeout: 5 * time.Minute, Eval: true},
-	{ClientID: "trends", Route: "trends", AppName: "GoogleTrendsAgent", Timeout: 3 * time.Minute},
 	{ClientID: "jobs", Route: "jobs", AppName: "jobs_agent", Timeout: 2 * time.Minute},
 	{ClientID: "interview", Route: "interview", AppName: "interview_coach_agent", Timeout: 2 * time.Minute, Eval: true},
 }
@@ -43,8 +42,7 @@ func ByRoute(route string) (Spec, bool) {
 	return Spec{}, false
 }
 
-// Eval returns agents supported by the Go-native dataset evaluator. Trends is
-// intentionally absent until it has a dataset in the evalrun format.
+// Eval returns agents supported by the Go-native dataset evaluator.
 func Eval() []Spec {
 	return filter(func(spec Spec) bool { return spec.Eval })
 }

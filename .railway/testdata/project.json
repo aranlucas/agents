@@ -70,9 +70,6 @@
         "BRAVE_API_KEY": {
           "type": "preserve"
         },
-        "GOOGLE_APPLICATION_CREDENTIALS_JSON": {
-          "type": "preserve"
-        },
         "SENTRY_DSN": {
           "type": "preserve"
         }
