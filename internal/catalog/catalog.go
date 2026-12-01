@@ -23,7 +23,6 @@ var specs = [...]Spec{
 	{ClientID: "grocery", Route: "grocery", AppName: "grocery_agent", Timeout: 3 * time.Minute, Eval: true},
 	{ClientID: "fitness", Route: "fitness", AppName: "fitness_agent", Timeout: 3 * time.Minute, Eval: true},
 	{ClientID: "wellness", Route: "wellness", AppName: "wellness_agent", Timeout: 5 * time.Minute, Eval: true},
-	{ClientID: "interview", Route: "interview", AppName: "interview_coach_agent", Timeout: 2 * time.Minute, Eval: true},
 }
 
 // All returns every authored agent in stable client display order.

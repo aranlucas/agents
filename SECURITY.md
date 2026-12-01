@@ -1,6 +1,6 @@
 # Security
 
-Do not publish credentials, browser captures, personal career documents, or user databases in commits, issues, pull requests, or workflow logs. Supply credentials through private environment configuration and user facts through authenticated runtime input.
+Do not publish credentials, browser captures, or user databases in commits, issues, pull requests, or workflow logs. Supply credentials through private environment configuration and user facts through authenticated runtime input.
 
 Report security issues privately to the repository owner before opening a public issue.
 

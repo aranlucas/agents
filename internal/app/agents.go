@@ -7,7 +7,6 @@ import (
 
 	"github.com/aranlucas/agents/internal/agents/fitness"
 	"github.com/aranlucas/agents/internal/agents/grocery"
-	"github.com/aranlucas/agents/internal/agents/interview"
 	"github.com/aranlucas/agents/internal/agents/travel"
 	"github.com/aranlucas/agents/internal/agents/wellness"
 	"github.com/aranlucas/agents/internal/bootstrap"
@@ -52,14 +51,6 @@ func BuildSpecialists(ctx context.Context, rt *Runtime, toolsets ...tool.Toolset
 		}
 	}()
 
-	// The interview agent uses a single model without fallbacks.
-	careerProvider, err := providerpolicy.ResolveAgent(cfg.Providers, providerpolicy.Career)
-	if err != nil {
-		return nil, fmt.Errorf("configure career model: %w", err)
-	}
-	careerProvider.Fallbacks = nil
-	careerModel := openai.New(careerProvider, rt.ModelHTTP, rt.Limiter)
-
 	agentModel := func(workload providerpolicy.Workload) (model.LLM, error) {
 		provider, err := providerpolicy.ResolveAgent(cfg.Providers, workload)
 		if err != nil {
@@ -73,7 +64,6 @@ func BuildSpecialists(ctx context.Context, rt *Runtime, toolsets ...tool.Toolset
 	}
 
 	var (
-		interviewAgent                                   agent.Agent
 		travelAgent, fitnessAgent                        agent.Agent
 		fitnessTaskAgent, groceryAgent, groceryTaskAgent agent.Agent
 		fitnessModel                                     model.LLM
@@ -87,10 +77,6 @@ func BuildSpecialists(ctx context.Context, rt *Runtime, toolsets ...tool.Toolset
 			return nil
 		})
 	}
-	build("interview agent", func() (err error) {
-		interviewAgent, err = interview.New(careerModel, toolsets...)
-		return err
-	})
 	build("travel agent", func() error {
 		m, err := agentModel(providerpolicy.Travel)
 		if err != nil {
@@ -122,7 +108,7 @@ func BuildSpecialists(ctx context.Context, rt *Runtime, toolsets ...tool.Toolset
 		groceryTaskAgent, err = grocery.NewTaskWithLibrary(m, krogerClient, rt.Brave, webLoader, rt.Groceries, toolsets...)
 		return err
 	})
-	err = builds.Wait()
+	err := builds.Wait()
 	result := &Specialists{close: trvl.Close}
 	if err != nil {
 		return nil, err
@@ -132,11 +118,10 @@ func BuildSpecialists(ctx context.Context, rt *Runtime, toolsets ...tool.Toolset
 		return nil, fmt.Errorf("build wellness agent: %w", err)
 	}
 	result.Specialists = bootstrap.Specialists{
-		Travel:    bootstrap.Binding{Agent: travelAgent, StateDefaults: travel.StateDefaults},
-		Grocery:   bootstrap.Binding{Agent: groceryAgent, StateDefaults: grocery.StateDefaults},
-		Fitness:   bootstrap.Binding{Agent: fitnessAgent, StateDefaults: fitness.StateDefaults},
-		Wellness:  bootstrap.Binding{Agent: wellnessAgent, StateDefaults: wellness.StateDefaults},
-		Interview: bootstrap.Binding{Agent: interviewAgent, StateDefaults: interview.StateDefaults},
+		Travel:   bootstrap.Binding{Agent: travelAgent, StateDefaults: travel.StateDefaults},
+		Grocery:  bootstrap.Binding{Agent: groceryAgent, StateDefaults: grocery.StateDefaults},
+		Fitness:  bootstrap.Binding{Agent: fitnessAgent, StateDefaults: fitness.StateDefaults},
+		Wellness: bootstrap.Binding{Agent: wellnessAgent, StateDefaults: wellness.StateDefaults},
 	}
 	complete = true
 	return result, nil

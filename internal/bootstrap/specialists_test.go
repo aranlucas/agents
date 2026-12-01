@@ -78,7 +78,7 @@ func testSpecialists(t *testing.T) Specialists {
 	}
 	return Specialists{
 		Travel: bindings["travel"], Grocery: bindings["grocery"], Fitness: bindings["fitness"],
-		Wellness: bindings["wellness"], Interview: bindings["interview"],
+		Wellness: bindings["wellness"],
 	}
 }
 
