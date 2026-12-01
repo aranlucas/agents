@@ -18,7 +18,7 @@ make dev
 
 Portless serves the gateway at `https://agents.localhost`; its first run may ask for `sudo` to bind port 443 and trust a local certificate. Startup applies pending SQLite migrations to `.data/agents.db` (override with `DATABASE_PATH`). Keep that file out of version control.
 
-Run `make check && make test` before submitting changes; install golangci-lint matching [CI](.github/workflows/ci.yml). Other development targets are in the [Makefile](Makefile).
+Install golangci-lint matching [CI](.github/workflows/ci.yml) and [hk](https://hk.jdx.dev/) 2.15.0, then run `hk install` in your clone. On commit, hk formats staged Go files and lints the staged tree. On push, it runs CI’s `make check && make test && make build` sequence in the current checkout. The [Makefile](Makefile) sets local worker limits.
 
 `/live` reports process responsiveness. `/ready` (also `/health`) checks the migrated database without calling model providers; all agents must build before the listener opens.
 
