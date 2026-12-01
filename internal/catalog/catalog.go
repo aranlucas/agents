@@ -5,52 +5,23 @@ package catalog
 
 import "time"
 
-// Spec is deployment-independent metadata for one authored agent.
-//
-// ClientID is the agentId clients send to the CopilotKit runtime endpoints.
-// Route is the backend path mounted by the gateway and used by eval tooling.
+// Spec is deployment-independent metadata for one authored agent. Route is
+// both the gateway path and the agentId clients send to the CopilotKit
+// runtime endpoints.
 type Spec struct {
-	ClientID string
-	Route    string
-	AppName  string
-	Public   bool
-	Timeout  time.Duration
-	Eval     bool
+	Route   string
+	AppName string
+	Timeout time.Duration
 }
 
 var specs = [...]Spec{
-	{ClientID: "travel", Route: "travel", AppName: "collab_trip_agent", Timeout: 3 * time.Minute, Eval: true},
-	{ClientID: "grocery", Route: "grocery", AppName: "grocery_agent", Timeout: 3 * time.Minute, Eval: true},
-	{ClientID: "fitness", Route: "fitness", AppName: "fitness_agent", Timeout: 3 * time.Minute, Eval: true},
-	{ClientID: "wellness", Route: "wellness", AppName: "wellness_agent", Timeout: 5 * time.Minute, Eval: true},
+	{Route: "travel", AppName: "collab_trip_agent", Timeout: 3 * time.Minute},
+	{Route: "grocery", AppName: "grocery_agent", Timeout: 3 * time.Minute},
+	{Route: "fitness", AppName: "fitness_agent", Timeout: 3 * time.Minute},
+	{Route: "wellness", AppName: "wellness_agent", Timeout: 5 * time.Minute},
 }
 
 // All returns every authored agent in stable client display order.
 func All() []Spec {
 	return append([]Spec(nil), specs[:]...)
-}
-
-// ByRoute returns metadata for one backend route.
-func ByRoute(route string) (Spec, bool) {
-	for _, spec := range specs {
-		if spec.Route == route {
-			return spec, true
-		}
-	}
-	return Spec{}, false
-}
-
-// Eval returns agents supported by the Go-native dataset evaluator.
-func Eval() []Spec {
-	return filter(func(spec Spec) bool { return spec.Eval })
-}
-
-func filter(include func(Spec) bool) []Spec {
-	result := make([]Spec, 0, len(specs))
-	for _, spec := range specs {
-		if include(spec) {
-			result = append(result, spec)
-		}
-	}
-	return result
 }
