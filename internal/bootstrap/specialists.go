@@ -30,7 +30,6 @@ type Specialists struct {
 	Trends       Binding
 	Jobs         Binding
 	Interview    Binding
-	Spreadsheet  Binding
 	Presentation Binding
 }
 
@@ -51,8 +50,6 @@ func (s Specialists) BindingFor(route string) (Binding, bool) {
 		return s.Jobs, true
 	case "interview":
 		return s.Interview, true
-	case "spreadsheet":
-		return s.Spreadsheet, true
 	case "presentation":
 		return s.Presentation, true
 	default:

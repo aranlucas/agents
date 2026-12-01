@@ -22,7 +22,6 @@ func TestAgentPolicies(t *testing.T) {
 		{Grocery, "groq", groqResponsesModel, "", 20, []string{"openrouter"}},
 		{Presentation, "groq", groqResponsesModel, "", 30, []string{"openrouter"}},
 		{Career, "openrouter", openRouterFreeModel, "", 20, []string{"groq"}},
-		{Spreadsheet, "groq", groqResponsesModel, "", 30, []string{"openrouter"}},
 		{Travel, "openrouter", openRouterFreeModel, "", 20, []string{"groq"}},
 		{Trends, "groq", groqResponsesModel, "", 30, []string{"openrouter"}},
 		{Wellness, "groq", groqResponsesModel, "", 30, []string{"openrouter"}},

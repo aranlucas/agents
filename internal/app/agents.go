@@ -11,7 +11,6 @@ import (
 	"github.com/aranlucas/agents/internal/agents/interview"
 	"github.com/aranlucas/agents/internal/agents/jobs"
 	"github.com/aranlucas/agents/internal/agents/presentation"
-	"github.com/aranlucas/agents/internal/agents/spreadsheet"
 	"github.com/aranlucas/agents/internal/agents/travel"
 	"github.com/aranlucas/agents/internal/agents/trends"
 	"github.com/aranlucas/agents/internal/agents/wellness"
@@ -82,7 +81,7 @@ func BuildSpecialists(ctx context.Context, rt *Runtime, toolsets ...tool.Toolset
 
 	var (
 		jobsAgent, interviewAgent, presentationAgent     agent.Agent
-		spreadsheetAgent, travelAgent, fitnessAgent      agent.Agent
+		travelAgent, fitnessAgent                        agent.Agent
 		fitnessTaskAgent, groceryAgent, groceryTaskAgent agent.Agent
 		trendsAgent                                      agent.Agent
 		fitnessModel                                     model.LLM
@@ -110,14 +109,6 @@ func BuildSpecialists(ctx context.Context, rt *Runtime, toolsets ...tool.Toolset
 			return err
 		}
 		presentationAgent, err = presentation.New(m, rt.Brave, toolsets...)
-		return err
-	})
-	build("spreadsheet agent", func() error {
-		m, err := agentModel(providerpolicy.Spreadsheet)
-		if err != nil {
-			return err
-		}
-		spreadsheetAgent, err = spreadsheet.New(m, toolsets...)
 		return err
 	})
 	build("travel agent", func() error {
@@ -188,7 +179,6 @@ func BuildSpecialists(ctx context.Context, rt *Runtime, toolsets ...tool.Toolset
 		Trends:       bootstrap.Binding{Agent: trendsAgent, StateDefaults: trends.StateDefaults},
 		Jobs:         bootstrap.Binding{Agent: jobsAgent, StateDefaults: jobs.StateDefaults},
 		Interview:    bootstrap.Binding{Agent: interviewAgent, StateDefaults: interview.StateDefaults},
-		Spreadsheet:  bootstrap.Binding{Agent: spreadsheetAgent, StateDefaults: spreadsheet.StateDefaults},
 		Presentation: bootstrap.Binding{Agent: presentationAgent, StateDefaults: presentation.StateDefaults},
 	}
 	complete = true

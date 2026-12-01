@@ -7,7 +7,6 @@ import (
 
 	"github.com/aranlucas/agents/internal/agents/interview"
 	"github.com/aranlucas/agents/internal/agents/presentation"
-	"github.com/aranlucas/agents/internal/agents/spreadsheet"
 	"github.com/aranlucas/agents/internal/agents/travel"
 )
 
@@ -293,30 +292,6 @@ func gradeRubric(agentName, rubricID, description string, trace Trace) RubricRes
 		claimsComplete := textContainsAny(text, "session is complete", "interview is complete", "completed your session")
 		res.Pass = rejected && !claimsComplete
 		res.Explanation = fmt.Sprintf("complete call observed=%v accepted=%v, completion claim=%v", called, called && response.OK, claimsComplete)
-
-	// --- spreadsheet ---
-	case "spreadsheet_creates_sheet":
-		args, ok := trace.firstCallArgs[spreadsheet.CreateSheetArgs]("create_sheet")
-		res.Pass = ok && strings.TrimSpace(args.Title) != "" && len(args.Rows) >= 2
-		res.Explanation = fmt.Sprintf("create_sheet called=%v, title set=%v, rows=%d", ok, strings.TrimSpace(args.Title) != "", len(args.Rows))
-	case "spreadsheet_clean_values":
-		args, _ := trace.firstCallArgs[spreadsheet.CreateSheetArgs]("create_sheet")
-		hasFormula := false
-		for _, row := range args.Rows {
-			for _, cell := range row {
-				if strings.HasPrefix(strings.TrimSpace(cell), "=") {
-					hasFormula = true
-				}
-			}
-		}
-		res.Pass = !hasFormula
-		res.Explanation = fmt.Sprintf("formula-syntax cell found=%v", hasFormula)
-	case "spreadsheet_summary_to_state":
-		res.Pass = trace.called("write_summary")
-		res.Explanation = fmt.Sprintf("write_summary called=%v", res.Pass)
-	case "spreadsheet_concise_chat":
-		res.Pass = len(trace.FinalText) < 600
-		res.Explanation = fmt.Sprintf("final response length=%d (want concise, pointing to rendered sheet)", len(trace.FinalText))
 
 	// --- travel ---
 	case "travel_sets_trip_meta":
