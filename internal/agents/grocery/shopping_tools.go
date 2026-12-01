@@ -61,9 +61,9 @@ type RecordOrderArgs struct {
 
 type PreferredStoreArgs struct {
 	LocationID string `json:"location_id" jsonschema:"Store location id from search_stores."`
-	Name       string `json:"name" jsonschema:"Store name from get_store."`
-	Address    string `json:"address" jsonschema:"Store address from get_store."`
-	Chain      string `json:"chain" jsonschema:"Store chain from get_store."`
+	Name       string `json:"name" jsonschema:"Store name from search_stores."`
+	Address    string `json:"address" jsonschema:"Store address from search_stores."`
+	Chain      string `json:"chain" jsonschema:"Store chain from search_stores."`
 }
 
 type PantryResult struct {
