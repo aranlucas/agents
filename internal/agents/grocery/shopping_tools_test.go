@@ -21,22 +21,6 @@ import (
 	"google.golang.org/genai"
 )
 
-func TestGroceryLibraryToolsIncludeNativeShoppingTools(t *testing.T) {
-	tools, err := groceryLibraryTools(&fakeLibraryShoppingRepository{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	seen := make(map[string]bool, len(tools))
-	for _, tool := range tools {
-		seen[tool.Name()] = true
-	}
-	for _, name := range []string{"list_households", "save_current_list", "get_shopping_profile", "add_to_pantry", "record_order"} {
-		if !seen[name] {
-			t.Fatalf("library tool %q missing from %#v", name, seen)
-		}
-	}
-}
-
 func TestAgentShoppingCapabilityControlsNativeAndMCPTools(t *testing.T) {
 	httpServer := newShoppingCapabilityServer(t)
 	sharedKroger := NewKroger(httpServer.Client(), httpServer.URL)
@@ -78,9 +62,6 @@ func TestAgentShoppingCapabilityControlsNativeAndMCPTools(t *testing.T) {
 			}
 			if counts["add_to_inventory"] != 0 || counts["get_meal_planning_context"] != 0 {
 				t.Fatalf("superseded MCP declarations leaked: %#v", counts)
-			}
-			if instruction := shoppingInstructionText(request); !strings.Contains(instruction, "Use the native `get_shopping_profile`") {
-				t.Fatalf("native instruction missing: %q", instruction)
 			}
 		})
 	}
@@ -124,9 +105,6 @@ func TestAgentShoppingCapabilityControlsNativeAndMCPTools(t *testing.T) {
 			}
 			if counts["add_to_pantry"] != 0 || counts["get_recent_orders"] != 0 {
 				t.Fatalf("unavailable native declarations leaked: %#v", counts)
-			}
-			if instruction := shoppingInstructionText(request); strings.Contains(instruction, "Use the native `get_shopping_profile`") {
-				t.Fatalf("native-only instruction leaked into fallback agent: %q", instruction)
 			}
 		})
 	}

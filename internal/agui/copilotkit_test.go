@@ -177,29 +177,6 @@ type durableTestSessions struct {
 	*sharedActiveRunStore
 }
 
-func TestCopilotKitRuntimeInfoAdvertisesBoundAgents(t *testing.T) {
-	runtime := testCopilotKitRuntime(t, &fakeReasoningModel{})
-	mux := http.NewServeMux()
-	runtime.Register(mux)
-	recorder := httptest.NewRecorder()
-	mux.ServeHTTP(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/info", nil))
-
-	var response runtimeInfoResponse
-	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
-		t.Fatal(err)
-	}
-	agent, ok := response.Agents["resume"]
-	if recorder.Code != http.StatusOK || !ok || agent.ClassName != "ADKGoAgent" || response.Version != CopilotKitRuntimeVersion || response.Mode != "sse" {
-		t.Fatalf("status=%d response=%#v", recorder.Code, response)
-	}
-	if !agent.Capabilities.Transport.Streaming || !agent.Capabilities.State.PersistentState || !agent.Capabilities.Tools.ClientProvided {
-		t.Fatalf("capabilities=%#v", agent.Capabilities)
-	}
-	if !response.ThreadEndpoints.List || response.ThreadEndpoints.Inspect || response.ThreadEndpoints.Mutations || response.ThreadEndpoints.RealtimeMetadata {
-		t.Fatalf("thread endpoints=%#v", response.ThreadEndpoints)
-	}
-}
-
 func TestCopilotKitRuntimeListsD1BackedThreads(t *testing.T) {
 	runtime := testCopilotKitRuntime(t, &fakeReasoningModel{})
 	service := runtime.runner.sessions.(*fakeSessionService)

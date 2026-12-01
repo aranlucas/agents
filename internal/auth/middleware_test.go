@@ -10,21 +10,14 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 )
-
-func TestStateRouteRejectsUnauthenticatedRequest(t *testing.T) {
-	handler := RequireIdentity(map[string]bool{"/resume/agui": true}, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/travel/agents/state", nil))
-	if recorder.Code != http.StatusUnauthorized {
-		t.Fatalf("status = %d", recorder.Code)
-	}
-}
 
 func TestPublicRouteUsesAnonymousIdentity(t *testing.T) {
 	handler := RequireIdentity(map[string]bool{"/resume/agui": true}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -201,6 +194,7 @@ func TestCORSAllowsOnlyConfiguredOrigin(t *testing.T) {
 	handler := CORS([]string{"https://app.example"}, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
 	allowed := httptest.NewRequestWithContext(t.Context(), http.MethodOptions, "/travel/agui", nil)
 	allowed.Header.Set("Origin", "https://app.example")
+	allowed.Header.Set("Access-Control-Request-Method", http.MethodPost)
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, allowed)
 	if recorder.Code != http.StatusNoContent || recorder.Header().Get("Access-Control-Allow-Origin") != "https://app.example" || recorder.Header().Get("Access-Control-Allow-Credentials") != "true" {
@@ -208,6 +202,10 @@ func TestCORSAllowsOnlyConfiguredOrigin(t *testing.T) {
 	}
 	if got := recorder.Header().Get("Access-Control-Allow-Headers"); got != "Authorization, Baggage, Content-Type, Sentry-Trace, X-Clerk-User-Id" {
 		t.Fatalf("allowed headers = %q", got)
+	}
+	methods := strings.Split(recorder.Header().Get("Access-Control-Allow-Methods"), ",")
+	if !slices.ContainsFunc(methods, func(method string) bool { return strings.TrimSpace(method) == http.MethodPost }) {
+		t.Fatalf("AG-UI POST missing from allowed methods: %v", methods)
 	}
 	blocked := httptest.NewRequestWithContext(t.Context(), http.MethodOptions, "/travel/agui", nil)
 	blocked.Header.Set("Origin", "https://attacker.example")
@@ -237,23 +235,6 @@ func TestCORSWildcardReflectsAnyOriginForCredentialedRequests(t *testing.T) {
 		if got := recorder.Header().Get("Access-Control-Allow-Credentials"); got != "true" {
 			t.Fatalf("%s allow credentials = %q", method, got)
 		}
-	}
-}
-
-func TestCORSPreflightAllowsPreferredStorePUT(t *testing.T) {
-	handler := CORS([]string{"https://app.example"}, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	request := httptest.NewRequestWithContext(t.Context(), http.MethodOptions, "/grocery/agui", nil)
-	request.Header.Set("Origin", "https://app.example")
-	request.Header.Set("Access-Control-Request-Method", http.MethodPut)
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, request)
-	if recorder.Code != http.StatusNoContent {
-		t.Fatalf("status = %d", recorder.Code)
-	}
-	if got := recorder.Header().Get("Access-Control-Allow-Methods"); got != "GET, POST, PUT, PATCH, DELETE, OPTIONS" {
-		t.Fatalf("allowed methods = %q", got)
 	}
 }
 

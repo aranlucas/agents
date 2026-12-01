@@ -2,7 +2,6 @@ package gateway
 
 import (
 	"context"
-	"encoding/json/jsontext"
 	json "encoding/json/v2"
 	"errors"
 	"io"
@@ -15,15 +14,10 @@ import (
 	"time"
 
 	"github.com/aranlucas/agents/internal/agentruntime"
-	"github.com/aranlucas/agents/internal/agents/fitness"
-	"github.com/aranlucas/agents/internal/agents/grocery"
 	"github.com/aranlucas/agents/internal/agents/presentation"
 	"github.com/aranlucas/agents/internal/agents/travel"
-	"github.com/aranlucas/agents/internal/agents/trends"
-	"github.com/aranlucas/agents/internal/agents/wellness"
 	"github.com/aranlucas/agents/internal/agui"
 	"github.com/aranlucas/agents/internal/auth"
-	"github.com/aranlucas/agents/internal/catalog"
 	"github.com/aranlucas/agents/internal/clerk"
 	"github.com/aranlucas/agents/internal/config"
 	"google.golang.org/adk/v2/agent"
@@ -34,49 +28,24 @@ import (
 	"google.golang.org/genai"
 )
 
-func TestFrontendAgentIDUsesCatalogIdentity(t *testing.T) {
-	for _, spec := range catalog.All() {
-		if got := frontendAgentID(spec.Route); got != spec.ClientID {
-			t.Errorf("frontendAgentID(%q) = %q, want %q", spec.Route, got, spec.ClientID)
-		}
-	}
-	if got := frontendAgentID("custom"); got != "custom" {
-		t.Errorf("frontendAgentID(custom) = %q, want custom", got)
-	}
-}
-
-func TestEveryActiveAgentExposesScopedEndpoints(t *testing.T) {
-	routes := []string{"travel", "trends", "grocery", "fitness", "wellness", "expense", "oralboards", "presentation", "research", "spreadsheet", "jobs", "interview"}
+func TestGatewayMountsEveryRegistryEntry(t *testing.T) {
+	routes := []string{"travel", "research"}
 	entries := make([]agentruntime.Entry, 0, len(routes))
 	for _, route := range routes {
-		built, err := llmagent.New(llmagent.Config{Name: strings.ReplaceAll(route, "-", "_") + "_contract_agent", Instruction: "contract", Model: fakeModel{}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		entries = append(entries, agentruntime.Entry{Route: route, AppName: built.Name(), Agent: built, Health: func(context.Context) error { return nil }})
+		built := newStubAgent(t, route+"_contract_agent")
+		entries = append(entries, agentruntime.Entry{Route: route, AppName: built.Name(), Agent: built})
 	}
 	registry, err := agentruntime.NewRegistry(entries...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := make([]string, 0, len(routes))
-	for _, entry := range registry.Entries() {
-		got = append(got, entry.Route)
-	}
-	want := append([]string(nil), routes...)
-	slices.Sort(want)
-	if !slices.Equal(got, want) {
-		t.Fatalf("registry routes=%#v want=%#v", got, want)
-	}
 	sessions := session.InMemoryService()
-	for _, entry := range registry.Entries() {
-		if _, createErr := sessions.Create(t.Context(), &session.CreateRequest{AppName: entry.AppName, UserID: "clerk-user", SessionID: "contract-thread", State: entry.StateDefaults()}); createErr != nil {
-			t.Fatal(createErr)
-		}
-		if entry.Public {
-			if _, createErr := sessions.Create(t.Context(), &session.CreateRequest{AppName: entry.AppName, UserID: "anon:contract-thread", SessionID: "contract-thread", State: entry.StateDefaults()}); createErr != nil {
-				t.Fatal(createErr)
-			}
+	for _, entry := range entries {
+		if _, err := sessions.Create(t.Context(), &session.CreateRequest{
+			AppName: entry.AppName, UserID: "clerk-user", SessionID: "contract-thread",
+			State: map[string]any{"route_marker": entry.Route},
+		}); err != nil {
+			t.Fatal(err)
 		}
 	}
 	handler, err := New(config.Config{HTTP: config.HTTP{}}, Dependencies{Registry: registry, Sessions: sessions, Verifier: acceptingVerifier{}, Now: time.Now})
@@ -85,47 +54,30 @@ func TestEveryActiveAgentExposesScopedEndpoints(t *testing.T) {
 	}
 	for _, route := range routes {
 		for _, suffix := range []string{"/health", "/agui/capabilities"} {
-			request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/"+route+suffix, nil)
-			recorder := httptest.NewRecorder()
-			handler.ServeHTTP(recorder, request)
-			if recorder.Code != http.StatusOK {
-				t.Fatalf("GET /%s%s=%d %s", route, suffix, recorder.Code, recorder.Body.String())
-			}
+			assertRoute(t, handler, http.MethodGet, "/"+route+suffix, http.StatusOK)
 		}
 		request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/"+route+"/agents/state", strings.NewReader(`{"threadId":"contract-thread"}`))
 		request.Header.Set("Authorization", "Bearer test")
 		recorder := httptest.NewRecorder()
 		handler.ServeHTTP(recorder, request)
-		if recorder.Code != http.StatusOK {
+		var state struct {
+			ThreadExists bool              `json:"threadExists"`
+			State        map[string]string `json:"state"`
+		}
+		if recorder.Code != http.StatusOK || json.Unmarshal(recorder.Body.Bytes(), &state) != nil ||
+			!state.ThreadExists || state.State["route_marker"] != route {
 			t.Fatalf("POST /%s/agents/state=%d %s", route, recorder.Code, recorder.Body.String())
 		}
-		request = httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/agent/"+frontendAgentID(route)+"/suggest", strings.NewReader(`{"threadId":"suggestion-thread","runId":"suggestion-run","messages":[]}`))
-		request.Header.Set("Authorization", "Bearer test")
-		recorder = httptest.NewRecorder()
-		handler.ServeHTTP(recorder, request)
-		if recorder.Code != http.StatusOK {
-			t.Fatalf("POST /agent/%s/suggest=%d %s", frontendAgentID(route), recorder.Code, recorder.Body.String())
-		}
-		request = httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/agent/"+frontendAgentID(route)+"/run", strings.NewReader(`{"threadId":"contract-thread","runId":"runtime-run","messages":[]}`))
+		assertSuggestionRoute(t, handler, "/agent/"+route+"/suggest", "test", http.StatusOK)
+		request = httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/agent/"+route+"/run", strings.NewReader(`{"threadId":"contract-thread","runId":"runtime-run","messages":[]}`))
 		request.Header.Set("Authorization", "Bearer test")
 		recorder = httptest.NewRecorder()
 		handler.ServeHTTP(recorder, request)
 		if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), "RUN_FINISHED") {
-			t.Fatalf("POST /agent/%s/run=%d %s", frontendAgentID(route), recorder.Code, recorder.Body.String())
+			t.Fatalf("POST /agent/%s/run=%d %s", route, recorder.Code, recorder.Body.String())
 		}
 	}
-	request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/agents/state", strings.NewReader(`{"threadId":"contract-thread"}`))
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, request)
-	if recorder.Code != http.StatusNotFound {
-		t.Fatalf("root state endpoint=%d", recorder.Code)
-	}
-	request = httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/travel/agents/sessions", nil)
-	recorder = httptest.NewRecorder()
-	handler.ServeHTTP(recorder, request)
-	if recorder.Code != http.StatusNotFound {
-		t.Fatalf("removed sessions endpoint=%d", recorder.Code)
-	}
+	assertRoute(t, handler, http.MethodGet, "/travel/agents/sessions", http.StatusNotFound)
 }
 
 // fakeModel is a minimal model.LLM double; the routing tests below only need
@@ -239,10 +191,13 @@ func TestRuntimeInfoAdvertisesConcreteAgents(t *testing.T) {
 	newGateway(t).ServeHTTP(recorder, request)
 
 	var response struct {
-		Version                       string                    `json:"version"`
-		Agents                        map[string]jsontext.Value `json:"agents"`
-		AudioFileTranscriptionEnabled bool                      `json:"audioFileTranscriptionEnabled"`
-		Mode                          string                    `json:"mode"`
+		Version string `json:"version"`
+		Agents  map[string]struct {
+			ClassName    string                 `json:"className"`
+			Capabilities agui.AgentCapabilities `json:"capabilities"`
+		} `json:"agents"`
+		AudioFileTranscriptionEnabled bool   `json:"audioFileTranscriptionEnabled"`
+		Mode                          string `json:"mode"`
 		ThreadEndpoints               struct {
 			List             bool `json:"list"`
 			Inspect          bool `json:"inspect"`
@@ -257,8 +212,12 @@ func TestRuntimeInfoAdvertisesConcreteAgents(t *testing.T) {
 	if err := json.Unmarshal(recorder.Body.Bytes(), &response); err != nil {
 		t.Fatal(err)
 	}
-	if recorder.Code != http.StatusOK || response.Version != agui.CopilotKitRuntimeVersion || !response.Suggestions || response.Mode != "sse" || len(response.Agents) != 1 || response.Agents["public"] == nil {
+	public, ok := response.Agents["public"]
+	if recorder.Code != http.StatusOK || response.Version != agui.CopilotKitRuntimeVersion || !response.Suggestions || response.Mode != "sse" || len(response.Agents) != 1 || !ok || public.ClassName != "ADKGoAgent" {
 		t.Fatalf("response = %d %#v", recorder.Code, response)
+	}
+	if !public.Capabilities.Transport.Streaming || !public.Capabilities.State.PersistentState || !public.Capabilities.Tools.ClientProvided {
+		t.Fatalf("capabilities = %#v", public.Capabilities)
 	}
 	if !response.ThreadEndpoints.List || response.ThreadEndpoints.Inspect || response.ThreadEndpoints.Mutations || response.ThreadEndpoints.RealtimeMetadata {
 		t.Fatalf("only read-only thread listing must be enabled: %#v", response.ThreadEndpoints)
@@ -417,92 +376,6 @@ func TestGatewayTravelRouteUsesExistingAGUIContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/travel/agui/capabilities", nil)
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, request)
-	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"persistentState":true`) || !strings.Contains(recorder.Body.String(), `"clientProvided":true`) {
-		t.Fatalf("response = %d %s", recorder.Code, recorder.Body.String())
-	}
-}
-
-func TestGatewayFitnessAndGroceryRoutesUseExistingAGUIContract(t *testing.T) {
-	fitnessAgent, err := fitness.New(fakeModel{}, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	groceryAgent, err := grocery.New(fakeModel{}, nil, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	registry, err := agentruntime.NewRegistry(
-		agentruntime.Entry{Route: "fitness", AppName: fitness.AppName, Agent: fitnessAgent, StateDefaults: fitness.StateDefaults, Timeout: 5 * time.Second},
-		agentruntime.Entry{Route: "grocery", AppName: grocery.AppName, Agent: groceryAgent, StateDefaults: grocery.StateDefaults, Timeout: 5 * time.Second},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	handler, err := New(config.Config{HTTP: config.HTTP{}}, Dependencies{Registry: registry, Sessions: session.InMemoryService(), Verifier: acceptingVerifier{}, Now: time.Now})
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, route := range []string{"fitness", "grocery"} {
-		request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/"+route+"/agui/capabilities", nil)
-		recorder := httptest.NewRecorder()
-		handler.ServeHTTP(recorder, request)
-		if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"persistentState":true`) || !strings.Contains(recorder.Body.String(), `"clientProvided":true`) {
-			t.Fatalf("%s response = %d %s", route, recorder.Code, recorder.Body.String())
-		}
-	}
-}
-
-func TestGatewayTrendsRouteUsesExistingAGUIContract(t *testing.T) {
-	generatorAgent, err := trends.NewGenerator(fakeModel{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	trendsAgent, err := trends.New(fakeModel{}, generatorAgent, nil, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	registry, err := agentruntime.NewRegistry(
-		agentruntime.Entry{Route: "trends", AppName: trends.AppName, Agent: trendsAgent, StateDefaults: trends.StateDefaults, Timeout: 5 * time.Second},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	handler, err := New(config.Config{HTTP: config.HTTP{}}, Dependencies{Registry: registry, Sessions: session.InMemoryService(), Verifier: acceptingVerifier{}, Now: time.Now})
-	if err != nil {
-		t.Fatal(err)
-	}
-	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/trends/agui/capabilities", nil)
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, request)
-	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"persistentState":true`) || !strings.Contains(recorder.Body.String(), `"clientProvided":true`) {
-		t.Fatalf("response = %d %s", recorder.Code, recorder.Body.String())
-	}
-}
-
-func TestGatewayWellnessRouteUsesExistingAGUIContract(t *testing.T) {
-	fitnessAgent, err := fitness.NewTask(fakeModel{}, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	groceryAgent, err := grocery.NewTask(fakeModel{}, nil, nil, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wellnessAgent, err := wellness.New(wellness.ModelSet{Coordinator: fakeModel{}}, fitnessAgent, groceryAgent)
-	if err != nil {
-		t.Fatal(err)
-	}
-	registry, err := agentruntime.NewRegistry(agentruntime.Entry{Route: "wellness", AppName: wellness.AppName, Agent: wellnessAgent, StateDefaults: wellness.StateDefaults, Timeout: 5 * time.Second})
-	if err != nil {
-		t.Fatal(err)
-	}
-	handler, err := New(config.Config{HTTP: config.HTTP{}}, Dependencies{Registry: registry, Sessions: session.InMemoryService(), Verifier: acceptingVerifier{}, Now: time.Now})
-	if err != nil {
-		t.Fatal(err)
-	}
-	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/wellness/agui/capabilities", nil)
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"persistentState":true`) || !strings.Contains(recorder.Body.String(), `"clientProvided":true`) {

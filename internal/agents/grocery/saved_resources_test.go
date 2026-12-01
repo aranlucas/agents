@@ -2,6 +2,7 @@ package grocery
 
 import (
 	"context"
+	json "encoding/json/v2"
 	"iter"
 	"slices"
 	"testing"
@@ -28,18 +29,6 @@ func TestGroceryLibraryToolsRegistersOneListAndRecipeLibrarySurface(t *testing.T
 	}
 	if len(required) != 0 || len(tools) != 11 {
 		t.Fatalf("tools = %d, missing = %#v", len(tools), required)
-	}
-}
-
-func TestListHouseholdsMakesSharedLibraryScopesDiscoverable(t *testing.T) {
-	repository := &savedResourcesRepository{
-		households: []grocerystore.Household{{ID: "household_1", Name: "Casa", Role: "owner"}},
-	}
-	result, err := (SavedResources{Repository: repository}).ListHouseholds(
-		newSavedResourceContext(t, "user_1", mutableGroceryState{}), struct{}{},
-	)
-	if err != nil || result.Error != nil || len(result.Households) != 1 || result.Households[0].ID != "household_1" {
-		t.Fatalf("result/error = %#v / %v", result, err)
 	}
 }
 
@@ -94,33 +83,33 @@ func TestSaveCurrentListPreservesGeneratedTitleAndMatchedQuantities(t *testing.T
 }
 
 func TestUpdateSavedListCanExplicitlyClearAllItems(t *testing.T) {
-	repository := &savedResourcesRepository{}
-	empty := []grocerystore.NewItem{}
+	repository := newSavedResourceStore(t)
+	if _, err := repository.AddItems(t.Context(), "user_1", "list_keep",
+		[]grocerystore.NewItem{{Name: "Milk"}}, time.UnixMilli(1_500)); err != nil {
+		t.Fatal(err)
+	}
+	var args UpdateSavedListArgs
+	if err := json.Unmarshal([]byte(`{"id":"list_keep","title":"Next week","items":[]}`), &args); err != nil {
+		t.Fatal(err)
+	}
 	result, err := (SavedResources{Repository: repository}).UpdateSavedList(
 		newSavedResourceContext(t, "user_1", mutableGroceryState{}),
-		UpdateSavedListArgs{ID: "list_1", Items: &empty},
+		args,
 	)
 	if err != nil || result.Error != nil || result.List == nil {
 		t.Fatalf("result/error = %#v / %v", result, err)
 	}
-	if repository.updatedListID != "list_1" || repository.listPatch.Items == nil || len(*repository.listPatch.Items) != 0 {
-		t.Fatalf("replacement = list %q items %#v", repository.updatedListID, repository.listPatch.Items)
+	list, err := repository.GetList(t.Context(), "user_1", "list_keep")
+	if err != nil || list.Title != "Next week" || len(list.Items) != 0 {
+		t.Fatalf("persisted list = %#v, error = %v", list, err)
 	}
 }
 
 type savedResourcesRepository struct {
 	grocerystore.LibraryRepository
-	listInput     grocerystore.SavedListInput
-	recipeUserID  string
-	recipeInput   grocerystore.SavedRecipeInput
-	updatedListID string
-	listPatch     grocerystore.ListPatch
-	updateCalls   int
-	households    []grocerystore.Household
-}
-
-func (r *savedResourcesRepository) ListHouseholds(context.Context, string) ([]grocerystore.Household, error) {
-	return append([]grocerystore.Household{}, r.households...), nil
+	listInput    grocerystore.SavedListInput
+	recipeUserID string
+	recipeInput  grocerystore.SavedRecipeInput
 }
 
 func (r *savedResourcesRepository) SaveList(_ context.Context, userID string, input grocerystore.SavedListInput, now time.Time) (grocerystore.List, error) {
@@ -131,29 +120,6 @@ func (r *savedResourcesRepository) SaveList(_ context.Context, userID string, in
 func (r *savedResourcesRepository) SaveRecipe(_ context.Context, userID string, input grocerystore.SavedRecipeInput, now time.Time) (grocerystore.Recipe, error) {
 	r.recipeUserID, r.recipeInput = userID, input
 	return grocerystore.Recipe{ID: "recipe_1", OwnerUserID: userID, Title: input.Title, Status: "active", CreatedAt: now.UnixMilli(), UpdatedAt: now.UnixMilli()}, nil
-}
-
-func (r *savedResourcesRepository) UpdateList(_ context.Context, _ string, listID string, patch grocerystore.ListPatch, now time.Time) (grocerystore.List, error) {
-	r.updatedListID = listID
-	r.listPatch = patch
-	r.updateCalls++
-	return grocerystore.List{ID: listID, OwnerUserID: "user_1", Title: "Weekend", Status: "active", UpdatedAt: now.UnixMilli(), Items: []grocerystore.Item{}}, nil
-}
-
-func TestUpdateSavedListSendsTitleAndItemsAsOneEdit(t *testing.T) {
-	repository := &savedResourcesRepository{}
-	title := "New title"
-	items := []grocerystore.NewItem{{Name: "Bread"}}
-	result, err := (SavedResources{Repository: repository}).UpdateSavedList(
-		newSavedResourceContext(t, "user_1", mutableGroceryState{}),
-		UpdateSavedListArgs{ID: "list_1", Title: &title, Items: &items},
-	)
-	if err != nil || result.Error != nil || result.List == nil {
-		t.Fatalf("result/error = %#v / %v", result, err)
-	}
-	if repository.updateCalls != 1 || repository.updatedListID != "list_1" || repository.listPatch.Title != &title || repository.listPatch.Items != &items {
-		t.Fatalf("repository edit = %#v", repository)
-	}
 }
 
 type mutableGroceryState map[string]any

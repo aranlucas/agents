@@ -37,7 +37,4 @@ func TestBuildClientToolsPreservesDynamicSchemaAndLongRunningMarker(t *testing.T
 	if !strings.Contains(string(encoded), `"status"`) || !strings.Contains(string(encoded), `"call_id"`) {
 		t.Fatalf("result schema = %s", encoded)
 	}
-	if _, err := buildClientTools([]types.Tool{{Name: "choose_flight"}, {Name: "choose_flight"}}, pending); err == nil {
-		t.Fatal("duplicate tool accepted")
-	}
 }

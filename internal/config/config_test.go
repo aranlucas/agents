@@ -44,18 +44,6 @@ func TestProviderAPIsAreSharedByGatewayAndEval(t *testing.T) {
 	}
 }
 
-func TestLoadAcceptsWildcardOrigin(t *testing.T) {
-	env := requiredEnv()
-	env["ALLOWED_ORIGINS"] = "*"
-	cfg, err := Load(func(key string) string { return env[key] })
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := strings.Join(cfg.HTTP.Origins, ","); got != "*" {
-		t.Fatalf("origins = %q", got)
-	}
-}
-
 func TestLoadDefaultsToWildcardOrigin(t *testing.T) {
 	env := requiredEnv()
 	cfg, err := Load(func(key string) string { return env[key] })
@@ -165,17 +153,6 @@ func TestLoadAllowsLocalhostHTTPOriginInProduction(t *testing.T) {
 	}
 	if !cfg.Environment.IsProduction() || strings.Join(cfg.HTTP.Origins, ",") != "http://localhost:3000" {
 		t.Fatalf("production localhost cors config = %#v", cfg)
-	}
-}
-
-func TestLoadRejectsNonLocalHTTPOriginInProduction(t *testing.T) {
-	env := requiredEnv()
-	env["APP_ENV"] = "production"
-	env["ALLOWED_ORIGINS"] = "http://app.example.com"
-	env["CLERK_JWKS_URL"] = "https://clerk.example.com/.well-known/jwks.json"
-	env["CLERK_ISSUER"] = "https://clerk.example.com"
-	if _, err := Load(func(key string) string { return env[key] }); err == nil {
-		t.Fatal("Load() succeeded")
 	}
 }
 

@@ -10,32 +10,30 @@ import (
 	"google.golang.org/adk/v2/agent/llmagent"
 )
 
-func testAgent(t *testing.T, name string) agent.Agent {
+func testAgentFor(t *testing.T) agent.Agent {
 	t.Helper()
-	a, err := llmagent.New(llmagent.Config{Name: name, Instruction: "test"})
+	a, err := llmagent.New(llmagent.Config{Name: "test-agent", Instruction: "test"})
 	if err != nil {
-		t.Fatalf("build test agent %q: %v", name, err)
+		t.Fatal(err)
 	}
 	return a
 }
 
-func TestAllReturnsEveryActiveAgentInStableOrder(t *testing.T) {
-	routes := []string{"travel", "trends", "grocery", "fitness", "wellness", "expense", "oralboards", "presentation", "research", "spreadsheet", "resume", "jobs", "interview"}
-	entries := make([]Entry, 0, len(routes))
-	for _, route := range routes {
-		entries = append(entries, Entry{Route: route, AppName: route + "_agent", Agent: testAgent(t, route+"_runtime")})
-	}
-	registry, err := NewRegistry(entries...)
+func TestRegistryEntriesUseStableRouteOrder(t *testing.T) {
+	built := testAgentFor(t)
+	registry, err := NewRegistry(
+		Entry{Route: "zebra", AppName: "zebra_agent", Agent: built},
+		Entry{Route: "apple", AppName: "apple_agent", Agent: built},
+		Entry{Route: "mango", AppName: "mango_agent", Agent: built},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := make([]string, 0, len(routes))
+	var got []string
 	for _, entry := range registry.Entries() {
 		got = append(got, entry.Route)
 	}
-	want := append([]string(nil), routes...)
-	slices.Sort(want)
-	if !slices.Equal(got, want) {
+	if want := []string{"apple", "mango", "zebra"}; !slices.Equal(got, want) {
 		t.Fatalf("routes=%#v want=%#v", got, want)
 	}
 }
@@ -105,9 +103,4 @@ func TestNilRegistryLookupFailsClosed(t *testing.T) {
 	if entries := registry.Entries(); entries != nil {
 		t.Fatalf("nil registry Entries() = %#v, want nil", entries)
 	}
-}
-
-func testAgentFor(t *testing.T) agent.Agent {
-	t.Helper()
-	return testAgent(t, "test-agent")
 }
