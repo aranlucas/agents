@@ -25,10 +25,20 @@ jobs:
         id: go
         with:
           go-version-file: go.mod
+          cache: false
+      - name: Restore Go modules and build outputs
+        id: cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ steps.go.outputs.GOMODCACHE }}
+            ${{ steps.go.outputs.GOCACHE }}
+          key: go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ hashFiles('go.mod', 'go.sum') }}
+          restore-keys: go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-
       # Go trims unused entries after five days. On a fresh runner, lint can
       # otherwise evict restored release-build objects before make build runs.
       - name: Refresh old entries in the restored Go build cache
-        if: steps.go.outputs.cache-hit == 'true'
+        if: steps.cache.outputs.cache-hit == 'true'
         env:
           GOCACHE: ${{ steps.go.outputs.GOCACHE }}
         run: find "$GOCACHE" -mindepth 2 -mtime +3 -exec touch -m {} +
