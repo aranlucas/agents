@@ -1,9 +1,23 @@
-# Planned user outcomes
+# Roadmap
 
-Proposed sequence from October 26, 2026; these are acceptance goals, not shipped behavior or delivery dates.
+Features for the mobile apps, in order. Each line says what you can do once it ships.
 
-1. **Bounded work.** Expose the requested outcome, workflow, current step, and user-selected work budget. Stop scheduling at the limit and return completed work, uncertainty, and a resumable next action. Separate provider-reported usage from estimates.
-2. **Safe resumption.** Restore the same run and domain result after interruption. A reconnect must not start the job twice or automatically replay a mutation whose outcome is uncertain.
-3. **Reusable results.** Start with one grocery or travel journey: preserve sources, unresolved choices, and explicit approval before external changes. Mobile and MCP clients should share result identity and revisions; edits must survive returning to chat.
+## Now
 
-Measure useful completion, provider usage, elapsed time, repeated tool calls, and interventions on bounded grocery/travel tasks before expanding the catalog. Collect voluntary feedback and aggregate operational events without private content, credentials, or account identifiers. Prioritize predictable completion and recovery over more specialists or broader autonomous writes.
+- **Delete a conversation:** remove a thread from the app, along with its saved state, artifacts and pending tool calls.
+
+## Next
+
+- **Pick up a finished run:** close the app during a long reply, then get a push notification when the answer is ready.
+- **Usage per reply:** see which model answered and how many tokens it used.
+- **Rename a conversation:** give a thread a title you choose so it is easy to find later.
+
+## Later
+
+- **Photo input:** photograph a fridge, pantry or receipt to update a grocery list or shopping profile.
+- **Shared trips:** plan a trip with household members, as you already can with saved grocery lists.
+
+## Known bugs
+
+- `GET /threads` returns 400 without `agentId`, so the apps cannot list conversations from every agent at once; CopilotKit treats `agentId` as optional in SSE mode (`internal/agui/copilotkit_threads.go`).
+- `UpdateRecipe` checks access in one transaction and writes in another, so a member removed from a household mid-edit can still overwrite a shared recipe (`internal/grocerystore/library.go`).

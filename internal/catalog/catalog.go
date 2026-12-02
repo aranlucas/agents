@@ -7,8 +7,8 @@ import "time"
 
 // Spec is deployment-independent metadata for one authored agent.
 //
-// ClientID is the stable identity exposed by @agents/types. Route is the
-// backend path mounted by the gateway and used by eval tooling.
+// ClientID is the agentId clients send to the CopilotKit runtime endpoints.
+// Route is the backend path mounted by the gateway and used by eval tooling.
 type Spec struct {
 	ClientID string
 	Route    string
