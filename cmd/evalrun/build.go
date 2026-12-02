@@ -12,13 +12,8 @@ import (
 	"github.com/aranlucas/agents/internal/providerpolicy"
 	"github.com/aranlucas/agents/internal/providers/openai"
 
-	"github.com/aranlucas/agents/internal/agents/expense"
 	"github.com/aranlucas/agents/internal/agents/fitness"
 	"github.com/aranlucas/agents/internal/agents/grocery"
-	"github.com/aranlucas/agents/internal/agents/interview"
-	"github.com/aranlucas/agents/internal/agents/presentation"
-	"github.com/aranlucas/agents/internal/agents/research"
-	"github.com/aranlucas/agents/internal/agents/spreadsheet"
 	"github.com/aranlucas/agents/internal/agents/travel"
 	"github.com/aranlucas/agents/internal/agents/wellness"
 
@@ -68,22 +63,6 @@ func buildAgent(ctx context.Context, name string, providers map[string]config.Pr
 		return Built{}, err
 	}
 	switch name {
-	case "expense":
-		m, err := newAgentModel(providers, providerpolicy.Expense, &notes)
-		if err != nil {
-			return Built{}, err
-		}
-		built, err := expense.New(m)
-		return Built{Name: name, Agent: built, StateDefaults: expense.StateDefaults, Notes: notes}, err
-
-	case "research":
-		m, err := newAgentModel(providers, providerpolicy.Research, &notes)
-		if err != nil {
-			return Built{}, err
-		}
-		built, err := research.New(m)
-		return Built{Name: name, Agent: built, StateDefaults: research.StateDefaults, Notes: notes}, err
-
 	case "travel":
 		m, err := newAgentModel(providers, providerpolicy.Travel, &notes)
 		if err != nil {
@@ -95,30 +74,6 @@ func buildAgent(ctx context.Context, name string, providers map[string]config.Pr
 			_ = trvl.Close()
 		}
 		return Built{Name: name, Agent: built, StateDefaults: travel.StateDefaults, Notes: notes, close: trvl.Close}, err
-
-	case "interview":
-		m, err := newAgentModel(providers, providerpolicy.Career, &notes)
-		if err != nil {
-			return Built{}, err
-		}
-		built, err := interview.New(m)
-		return Built{Name: name, Agent: built, StateDefaults: interview.StateDefaults, Notes: notes}, err
-
-	case "presentation":
-		m, err := newAgentModel(providers, providerpolicy.Presentation, &notes)
-		if err != nil {
-			return Built{}, err
-		}
-		built, err := presentation.New(m, nil)
-		return Built{Name: name, Agent: built, StateDefaults: presentation.StateDefaults, Notes: notes}, err
-
-	case "spreadsheet":
-		m, err := newAgentModel(providers, providerpolicy.Spreadsheet, &notes)
-		if err != nil {
-			return Built{}, err
-		}
-		built, err := spreadsheet.New(m)
-		return Built{Name: name, Agent: built, StateDefaults: spreadsheet.StateDefaults, Notes: notes}, err
 
 	case "fitness":
 		m, err := newAgentModel(providers, providerpolicy.Fitness, &notes)

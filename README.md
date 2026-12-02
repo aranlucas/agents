@@ -11,7 +11,7 @@ cp .env.example .env
 make dev
 ~~~
 
-Startup needs `APP_ENV`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, and `GOOGLE_APPLICATION_CREDENTIALS_JSON` (the Trends agent's BigQuery client is built at boot). In development, Clerk defaults to the repository's test tenant; production also requires `CLERK_JWKS_URL`, `CLERK_ISSUER`, and `ALLOWED_ORIGINS`. `CLERK_SECRET_KEY` enables Kroger OAuth lookup for the grocery agent. Everything else in [.env.example](.env.example) is optional.
+Startup needs `APP_ENV`, `GROQ_API_KEY`, and `OPENROUTER_API_KEY`. In development, Clerk defaults to the repository's test tenant; production also requires `CLERK_JWKS_URL`, `CLERK_ISSUER`, and `ALLOWED_ORIGINS`. `CLERK_SECRET_KEY` enables Kroger OAuth lookup for the grocery agent. Everything else in [.env.example](.env.example) is optional.
 
 Portless serves the gateway at `https://agents.localhost`; its first run may ask for `sudo`. Startup migrates `.data/agents.db` (override with `DATABASE_PATH`).
 

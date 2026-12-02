@@ -15,17 +15,10 @@ import (
 type Workload string
 
 const (
-	Expense      Workload = "expense"
-	Fitness      Workload = "fitness"
-	Grocery      Workload = "grocery"
-	Presentation Workload = "presentation"
-	Research     Workload = "research"
-	// Career is shared by the jobs and interview agents.
-	Career      Workload = "career"
-	Spreadsheet Workload = "spreadsheet"
-	Travel      Workload = "travel"
-	Trends      Workload = "trends"
-	Wellness    Workload = "wellness"
+	Fitness  Workload = "fitness"
+	Grocery  Workload = "grocery"
+	Travel   Workload = "travel"
+	Wellness Workload = "wellness"
 
 	groqResponsesModel  = "openai/gpt-oss-120b"
 	openRouterFreeModel = "openrouter/free"
@@ -47,8 +40,6 @@ type Policy struct {
 // Agent returns the gateway policy for an authored workload.
 func Agent(workload Workload) (Policy, error) {
 	switch workload {
-	case Expense:
-		return openRouterLight("OPENROUTER_API_KEY is required to configure the expense agent", "groq"), nil
 	case Fitness:
 		return groqStandard("GROQ_API_KEY is required to configure the fitness agent"), nil
 	case Grocery:
@@ -57,18 +48,8 @@ func Agent(workload Workload) (Policy, error) {
 			Fallbacks:              []string{"openrouter"},
 			missingProviderMessage: "GROQ_API_KEY is required to configure the grocery agent",
 		}, nil
-	case Presentation:
-		return groqStandard("GROQ_API_KEY is required to configure the presentation agent"), nil
-	case Research:
-		return openRouterLight("OPENROUTER_API_KEY is required to configure the research agent", "groq"), nil
-	case Career:
-		return openRouterLight("OPENROUTER_API_KEY is required to configure the jobs and interview agents", "groq"), nil
-	case Spreadsheet:
-		return groqStandard("GROQ_API_KEY is required to configure the spreadsheet agent"), nil
 	case Travel:
 		return openRouterLight("OPENROUTER_API_KEY is required to configure the travel agent", "groq"), nil
-	case Trends:
-		return groqStandard("GROQ_API_KEY is required to configure the trends agent"), nil
 	case Wellness:
 		return groqStandard("GROQ_API_KEY is required to configure the wellness agent"), nil
 	default:

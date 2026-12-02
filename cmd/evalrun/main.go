@@ -27,7 +27,7 @@ import (
 var allAgents = evalAgentRoutes()
 
 func evalAgentRoutes() []string {
-	specs := catalog.Eval()
+	specs := catalog.All()
 	routes := make([]string, 0, len(specs))
 	for _, spec := range specs {
 		routes = append(routes, spec.Route)

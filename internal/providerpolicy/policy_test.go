@@ -18,15 +18,9 @@ func TestAgentPolicies(t *testing.T) {
 		rpm       int
 		fallbacks []string
 	}{
-		{Expense, "openrouter", openRouterFreeModel, "", 20, []string{"groq"}},
 		{Fitness, "groq", groqResponsesModel, "", 30, []string{"openrouter"}},
 		{Grocery, "groq", groqResponsesModel, "", 20, []string{"openrouter"}},
-		{Presentation, "groq", groqResponsesModel, "", 30, []string{"openrouter"}},
-		{Research, "openrouter", openRouterFreeModel, "", 20, []string{"groq"}},
-		{Career, "openrouter", openRouterFreeModel, "", 20, []string{"groq"}},
-		{Spreadsheet, "groq", groqResponsesModel, "", 30, []string{"openrouter"}},
 		{Travel, "openrouter", openRouterFreeModel, "", 20, []string{"groq"}},
-		{Trends, "groq", groqResponsesModel, "", 30, []string{"openrouter"}},
 		{Wellness, "groq", groqResponsesModel, "", 30, []string{"openrouter"}},
 	}
 	for _, test := range tests {
@@ -48,7 +42,7 @@ func TestAgentPolicies(t *testing.T) {
 
 func TestResolveRequiredFiltersFallbacksAndPreservesOrder(t *testing.T) {
 	t.Parallel()
-	policy, err := Agent(Presentation)
+	policy, err := Agent(Fitness)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +64,7 @@ func TestResolveRequiredFiltersFallbacksAndPreservesOrder(t *testing.T) {
 		t.Fatalf("input provider mutated: %#v", providers["groq"])
 	}
 	delete(providers, "groq")
-	if _, err := ResolveRequired(providers, policy); err == nil || err.Error() != "GROQ_API_KEY is required to configure the presentation agent" {
+	if _, err := ResolveRequired(providers, policy); err == nil || err.Error() != "GROQ_API_KEY is required to configure the fitness agent" {
 		t.Fatalf("missing-provider error = %v", err)
 	}
 }
@@ -134,12 +128,12 @@ func TestResolveEvalPreservesSubstitutionOrderAndLimits(t *testing.T) {
 
 	delete(providers, "openrouter")
 	delete(providers, "groq")
-	careerPolicy, err := Agent(Career)
+	travelPolicy, err := Agent(Travel)
 	if err != nil {
 		t.Fatal(err)
 	}
 	providers["groq"] = testProvider("groq")
-	resolved, note, err = ResolveEval(providers, careerPolicy)
+	resolved, note, err = ResolveEval(providers, travelPolicy)
 	if err != nil || note != "openrouter unavailable locally; substituted groq/openai/gpt-oss-120b for eval" || resolved.Name != "groq" || resolved.Model != groqResponsesModel {
 		t.Fatalf("Groq eval resolution = %#v, %q, %v", resolved, note, err)
 	}

@@ -2,33 +2,22 @@ package app
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 
-	"github.com/aranlucas/agents/internal/agents/expense"
 	"github.com/aranlucas/agents/internal/agents/fitness"
 	"github.com/aranlucas/agents/internal/agents/grocery"
-	"github.com/aranlucas/agents/internal/agents/interview"
-	"github.com/aranlucas/agents/internal/agents/jobs"
-	"github.com/aranlucas/agents/internal/agents/presentation"
-	"github.com/aranlucas/agents/internal/agents/research"
-	"github.com/aranlucas/agents/internal/agents/spreadsheet"
 	"github.com/aranlucas/agents/internal/agents/travel"
-	"github.com/aranlucas/agents/internal/agents/trends"
 	"github.com/aranlucas/agents/internal/agents/wellness"
 	"github.com/aranlucas/agents/internal/bootstrap"
 	"github.com/aranlucas/agents/internal/common"
-	"github.com/aranlucas/agents/internal/config"
 	"github.com/aranlucas/agents/internal/providerpolicy"
 	"github.com/aranlucas/agents/internal/providers/openai"
 
-	"cloud.google.com/go/bigquery"
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/adk/v2/tool"
-	"google.golang.org/api/option"
 )
 
 // Specialists holds every built agent plus resources that must be released
@@ -62,14 +51,6 @@ func BuildSpecialists(ctx context.Context, rt *Runtime, toolsets ...tool.Toolset
 		}
 	}()
 
-	// Jobs and interview share one model for their longer conversations.
-	careerProvider, err := providerpolicy.ResolveAgent(cfg.Providers, providerpolicy.Career)
-	if err != nil {
-		return nil, fmt.Errorf("configure career model: %w", err)
-	}
-	careerProvider.Fallbacks = nil
-	careerModel := openai.New(careerProvider, rt.ModelHTTP, rt.Limiter)
-
 	agentModel := func(workload providerpolicy.Workload) (model.LLM, error) {
 		provider, err := providerpolicy.ResolveAgent(cfg.Providers, workload)
 		if err != nil {
@@ -83,11 +64,9 @@ func BuildSpecialists(ctx context.Context, rt *Runtime, toolsets ...tool.Toolset
 	}
 
 	var (
-		jobsAgent, interviewAgent, presentationAgent, researchAgent agent.Agent
-		spreadsheetAgent, expenseAgent, travelAgent, fitnessAgent   agent.Agent
-		fitnessTaskAgent, groceryAgent, groceryTaskAgent            agent.Agent
-		trendsAgent                                                 agent.Agent
-		fitnessModel                                                model.LLM
+		travelAgent, fitnessAgent                        agent.Agent
+		fitnessTaskAgent, groceryAgent, groceryTaskAgent agent.Agent
+		fitnessModel                                     model.LLM
 	)
 	var builds errgroup.Group
 	build := func(label string, constructor func() error) {
@@ -98,46 +77,6 @@ func BuildSpecialists(ctx context.Context, rt *Runtime, toolsets ...tool.Toolset
 			return nil
 		})
 	}
-	build("jobs agent", func() (err error) {
-		jobsAgent, err = jobs.New(careerModel, rt.Brave, webLoader, toolsets...)
-		return err
-	})
-	build("interview agent", func() (err error) {
-		interviewAgent, err = interview.New(careerModel, toolsets...)
-		return err
-	})
-	build("presentation agent", func() error {
-		m, err := agentModel(providerpolicy.Presentation)
-		if err != nil {
-			return err
-		}
-		presentationAgent, err = presentation.New(m, rt.Brave, toolsets...)
-		return err
-	})
-	build("research agent", func() error {
-		m, err := agentModel(providerpolicy.Research)
-		if err != nil {
-			return err
-		}
-		researchAgent, err = research.New(m, toolsets...)
-		return err
-	})
-	build("spreadsheet agent", func() error {
-		m, err := agentModel(providerpolicy.Spreadsheet)
-		if err != nil {
-			return err
-		}
-		spreadsheetAgent, err = spreadsheet.New(m, toolsets...)
-		return err
-	})
-	build("expense agent", func() error {
-		m, err := agentModel(providerpolicy.Expense)
-		if err != nil {
-			return err
-		}
-		expenseAgent, err = expense.New(m, toolsets...)
-		return err
-	})
 	build("travel agent", func() error {
 		m, err := agentModel(providerpolicy.Travel)
 		if err != nil {
@@ -169,27 +108,7 @@ func BuildSpecialists(ctx context.Context, rt *Runtime, toolsets ...tool.Toolset
 		groceryTaskAgent, err = grocery.NewTaskWithLibrary(m, krogerClient, rt.Brave, webLoader, rt.Groceries, toolsets...)
 		return err
 	})
-	build("trends agent", func() error {
-		m, err := agentModel(providerpolicy.Trends)
-		if err != nil {
-			return err
-		}
-		client, err := trendsBigQueryClient(ctx, integrations)
-		if err != nil {
-			return err
-		}
-		executor, err := trends.NewBigQueryExecutor(client, "bigquery-public-data", "google_trends", trends.DefaultMaxBytesBilled, 30*time.Second)
-		if err != nil {
-			return fmt.Errorf("configure trends BigQuery executor: %w", err)
-		}
-		generator, err := trends.NewGenerator(m)
-		if err != nil {
-			return fmt.Errorf("build trends generator agent: %w", err)
-		}
-		trendsAgent, err = trends.New(m, generator, executor, rt.Brave, toolsets...)
-		return err
-	})
-	err = builds.Wait()
+	err := builds.Wait()
 	result := &Specialists{close: trvl.Close}
 	if err != nil {
 		return nil, err
@@ -199,33 +118,11 @@ func BuildSpecialists(ctx context.Context, rt *Runtime, toolsets ...tool.Toolset
 		return nil, fmt.Errorf("build wellness agent: %w", err)
 	}
 	result.Specialists = bootstrap.Specialists{
-		Travel:       bootstrap.Binding{Agent: travelAgent, StateDefaults: travel.StateDefaults},
-		Grocery:      bootstrap.Binding{Agent: groceryAgent, StateDefaults: grocery.StateDefaults},
-		Fitness:      bootstrap.Binding{Agent: fitnessAgent, StateDefaults: fitness.StateDefaults},
-		Wellness:     bootstrap.Binding{Agent: wellnessAgent, StateDefaults: wellness.StateDefaults},
-		Expense:      bootstrap.Binding{Agent: expenseAgent, StateDefaults: expense.StateDefaults},
-		Trends:       bootstrap.Binding{Agent: trendsAgent, StateDefaults: trends.StateDefaults},
-		Jobs:         bootstrap.Binding{Agent: jobsAgent, StateDefaults: jobs.StateDefaults},
-		Interview:    bootstrap.Binding{Agent: interviewAgent, StateDefaults: interview.StateDefaults},
-		Research:     bootstrap.Binding{Agent: researchAgent, StateDefaults: research.StateDefaults},
-		Spreadsheet:  bootstrap.Binding{Agent: spreadsheetAgent, StateDefaults: spreadsheet.StateDefaults},
-		Presentation: bootstrap.Binding{Agent: presentationAgent, StateDefaults: presentation.StateDefaults},
+		Travel:   bootstrap.Binding{Agent: travelAgent, StateDefaults: travel.StateDefaults},
+		Grocery:  bootstrap.Binding{Agent: groceryAgent, StateDefaults: grocery.StateDefaults},
+		Fitness:  bootstrap.Binding{Agent: fitnessAgent, StateDefaults: fitness.StateDefaults},
+		Wellness: bootstrap.Binding{Agent: wellnessAgent, StateDefaults: wellness.StateDefaults},
 	}
 	complete = true
 	return result, nil
-}
-
-// trendsBigQueryClient builds the BigQuery client billed to the service
-// account's own project. The queried dataset
-// (bigquery-public-data.google_trends) is a separate, hardcoded allowlist
-// enforced by trends.NewBigQueryExecutor.
-func trendsBigQueryClient(ctx context.Context, integrations config.Integrations) (*bigquery.Client, error) {
-	if integrations.GoogleCredentialsJSON == "" {
-		return nil, errors.New("GOOGLE_APPLICATION_CREDENTIALS_JSON is required to configure the trends agent's BigQuery client")
-	}
-	client, err := bigquery.NewClient(ctx, integrations.GoogleProjectID, option.WithAuthCredentialsJSON(option.ServiceAccount, []byte(integrations.GoogleCredentialsJSON)))
-	if err != nil {
-		return nil, fmt.Errorf("configure BigQuery client: %w", err)
-	}
-	return client, nil
 }

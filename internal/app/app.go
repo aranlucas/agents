@@ -95,9 +95,8 @@ func (rt *Runtime) Close() error {
 // startup instead of the first request that needs that agent.
 func ValidateProviders(providers map[string]config.Provider) error {
 	for _, workload := range []providerpolicy.Workload{
-		providerpolicy.Career, providerpolicy.Presentation, providerpolicy.Research, providerpolicy.Spreadsheet,
-		providerpolicy.Expense, providerpolicy.Travel, providerpolicy.Fitness,
-		providerpolicy.Grocery, providerpolicy.Trends,
+		providerpolicy.Travel, providerpolicy.Fitness,
+		providerpolicy.Grocery,
 	} {
 		if _, err := providerpolicy.ResolveAgent(providers, workload); err != nil {
 			return fmt.Errorf("%s: %w", workload, err)

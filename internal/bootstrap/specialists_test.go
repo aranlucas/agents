@@ -22,31 +22,9 @@ func TestSpecialistsDriveRegistryFromCatalog(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if entry.AppName != spec.AppName || entry.Public != spec.Public || entry.Timeout != spec.Timeout {
+		if entry.AppName != spec.AppName || entry.Public || entry.Timeout != spec.Timeout {
 			t.Fatalf("registry entry for %s = %#v, spec = %#v", spec.Route, entry, spec)
 		}
-	}
-}
-
-func TestSpecialistsRegistryForBuildsSelectedSurface(t *testing.T) {
-	specialists := testSpecialists(t)
-	travel, ok := catalog.ByRoute("travel")
-	if !ok {
-		t.Fatal("travel catalog entry is missing")
-	}
-	registry, err := specialists.RegistryFor([]catalog.Spec{travel})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := len(registry.Entries()); got != 1 {
-		t.Fatalf("selected registry entries = %d, want 1", got)
-	}
-	entry, err := registry.Lookup("travel")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if entry.AppName != travel.AppName || entry.Public || entry.Timeout != travel.Timeout {
-		t.Fatalf("selected travel entry = %#v, spec = %#v", entry, travel)
 	}
 }
 
@@ -58,9 +36,9 @@ func TestSpecialistsRejectMissingOrMismatchedBindings(t *testing.T) {
 	}
 
 	specialists = testSpecialists(t)
-	specialists.Jobs.Agent = namedAgent(t, "wrong_name")
-	if _, err := specialists.Registry(); err == nil || !strings.Contains(err.Error(), "jobs_agent") {
-		t.Fatalf("mismatched jobs error = %v", err)
+	specialists.Fitness.Agent = namedAgent(t, "wrong_name")
+	if _, err := specialists.Registry(); err == nil || !strings.Contains(err.Error(), "fitness_agent") {
+		t.Fatalf("mismatched fitness error = %v", err)
 	}
 
 	specialists = testSpecialists(t)
@@ -78,10 +56,7 @@ func testSpecialists(t *testing.T) Specialists {
 	}
 	return Specialists{
 		Travel: bindings["travel"], Grocery: bindings["grocery"], Fitness: bindings["fitness"],
-		Wellness: bindings["wellness"], Expense: bindings["expense"],
-		Trends: bindings["trends"], Research: bindings["research"],
-		Jobs: bindings["jobs"], Interview: bindings["interview"],
-		Spreadsheet: bindings["spreadsheet"], Presentation: bindings["presentation"],
+		Wellness: bindings["wellness"],
 	}
 }
 

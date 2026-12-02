@@ -19,7 +19,6 @@ import (
 	"github.com/aranlucas/agents/internal/agui"
 	"github.com/aranlucas/agents/internal/app"
 	"github.com/aranlucas/agents/internal/auth"
-	"github.com/aranlucas/agents/internal/catalog"
 	"github.com/aranlucas/agents/internal/clerk"
 	"github.com/aranlucas/agents/internal/common"
 	"github.com/aranlucas/agents/internal/config"
@@ -102,7 +101,7 @@ func New(cfg config.Config, deps Dependencies) (http.Handler, error) {
 	runtime, err := agui.NewCopilotKitRuntime(
 		deps.Registry,
 		deps.Sessions,
-		frontendAgentID,
+		func(route string) string { return route },
 		agui.WithPendingTools(deps.Pending),
 		agui.WithContextCompaction(deps.Compaction),
 		agui.WithArtifacts(deps.Artifacts),
@@ -161,13 +160,6 @@ func New(cfg config.Config, deps Dependencies) (http.Handler, error) {
 		protected.ServeHTTP(w, r)
 	})
 	return auth.CORS(cfg.HTTP.Origins, routed), nil
-}
-
-func frontendAgentID(route string) string {
-	if spec, ok := catalog.ByRoute(route); ok {
-		return spec.ClientID
-	}
-	return route
 }
 
 // withOAuthCredentials resolves provider access tokens inside the trusted
