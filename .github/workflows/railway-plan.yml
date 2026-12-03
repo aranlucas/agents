@@ -43,7 +43,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - uses: railwayapp/config@9e17d413dbe219f19d62538d9c06b5dbb5e9abf8 # v1.2.0
+      - uses: railwayapp/config@71a26b7e0f7abd0a2c5700007f2dfe2722c1fb4e # v1.3.0
         with:
           command: plan
           railway-token: ${{ secrets.RAILWAY_TOKEN_PRODUCTION }}
