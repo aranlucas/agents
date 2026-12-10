@@ -461,6 +461,8 @@ type scriptedModel func(context.Context) iter.Seq2[*model.LLMResponse, error]
 
 func (scriptedModel) Name() string { return "scripted" }
 
+func (scriptedModel) Capabilities() model.Capabilities { return model.Capabilities{} }
+
 func (s scriptedModel) GenerateContent(ctx context.Context, _ *model.LLMRequest, _ bool) iter.Seq2[*model.LLMResponse, error] {
 	return s(ctx)
 }

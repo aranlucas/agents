@@ -46,7 +46,7 @@ func TestArtifactServiceVersionsAndScopes(t *testing.T) {
 	if err != nil || latest.Part.Text != "second" {
 		t.Fatalf("latest = %+v, %v", latest, err)
 	}
-	first, err := service.Load(ctx, &artifact.LoadRequest{AppName: "grocery_agent", UserID: "user-1", SessionID: "thread-1", FileName: "list.json", Version: 1})
+	first, err := service.Load(ctx, &artifact.LoadRequest{AppName: "grocery_agent", UserID: "user-1", SessionID: "thread-1", FileName: "list.json", Version: new(int64(1))})
 	if err != nil || first.Part.Text != "first" {
 		t.Fatalf("version 1 = %+v, %v", first, err)
 	}
@@ -62,12 +62,12 @@ func TestArtifactServiceVersionsAndScopes(t *testing.T) {
 	if err != nil || len(listed.FileNames) != 1 || listed.FileNames[0] != "list.json" {
 		t.Fatalf("list = %+v, %v", listed, err)
 	}
-	metadata, err := service.GetArtifactVersion(ctx, &artifact.GetArtifactVersionRequest{AppName: "grocery_agent", UserID: "user-1", SessionID: "thread-1", FileName: "list.json", Version: 1})
+	metadata, err := service.GetArtifactVersion(ctx, &artifact.GetArtifactVersionRequest{AppName: "grocery_agent", UserID: "user-1", SessionID: "thread-1", FileName: "list.json", Version: new(int64(1))})
 	if err != nil || metadata.ArtifactVersion.Version != 1 || metadata.ArtifactVersion.CustomMetadata["sha256"] == "" {
 		t.Fatalf("metadata = %+v, %v", metadata, err)
 	}
 
-	if err := service.Delete(ctx, &artifact.DeleteRequest{AppName: "grocery_agent", UserID: "user-1", SessionID: "thread-1", FileName: "list.json", Version: 2}); err != nil {
+	if err := service.Delete(ctx, &artifact.DeleteRequest{AppName: "grocery_agent", UserID: "user-1", SessionID: "thread-1", FileName: "list.json", Version: new(int64(2))}); err != nil {
 		t.Fatal(err)
 	}
 	latest, err = service.Load(ctx, &artifact.LoadRequest{AppName: "grocery_agent", UserID: "user-1", SessionID: "thread-1", FileName: "list.json"})

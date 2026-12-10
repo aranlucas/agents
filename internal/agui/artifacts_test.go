@@ -28,6 +28,8 @@ type artifactSaveModel struct{}
 
 func (m *artifactSaveModel) Name() string { return "fake-artifact-model" }
 
+func (*artifactSaveModel) Capabilities() model.Capabilities { return model.Capabilities{} }
+
 func (m *artifactSaveModel) GenerateContent(ctx context.Context, req *model.LLMRequest, stream bool) iter.Seq2[*model.LLMResponse, error] {
 	return func(yield func(*model.LLMResponse, error) bool) {
 		if hasFunctionResponse(req.Contents) {
@@ -107,7 +109,7 @@ func runArtifactTurn(t *testing.T, handler http.Handler, threadID string) string
 
 func TestHandlerWiresArtifactServiceIntoRunner(t *testing.T) {
 	artifacts := artifact.InMemoryService()
-	sawArtifacts, savedVersion := false, int64(0)
+	sawArtifacts, savedVersion := false, int64(-1)
 	handler, err := NewEntryHandler(agentruntime.Entry{
 		Route: "resume", AppName: "resume_agent", Agent: newArtifactAgent(t, &sawArtifacts, &savedVersion),
 		Public: true, Timeout: 5 * time.Second,
@@ -121,7 +123,8 @@ func TestHandlerWiresArtifactServiceIntoRunner(t *testing.T) {
 
 	runArtifactTurn(t, handler, "thread-artifact")
 
-	if !sawArtifacts || savedVersion != 1 {
+	// ADK's in-memory service numbers the first version of an artifact 0.
+	if !sawArtifacts || savedVersion != 0 {
 		t.Fatalf("tool artifacts: saw=%v version=%d", sawArtifacts, savedVersion)
 	}
 	loaded, err := artifacts.Load(t.Context(), &artifact.LoadRequest{

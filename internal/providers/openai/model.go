@@ -179,6 +179,16 @@ func (m *Model) Name() string {
 	return m.providers[0].config.Name + "/" + m.providers[0].config.Model
 }
 
+// Capabilities reports the primary provider's capabilities. ADK reads them while
+// building the request, before a provider is chosen, so the request is shaped
+// for the primary whichever provider serves it (as adk's fallbackmodel does).
+func (m *Model) Capabilities() model.Capabilities {
+	if len(m.providers) == 0 || m.providers[0].model == nil {
+		return model.Capabilities{}
+	}
+	return m.providers[0].model.Capabilities()
+}
+
 // GenerateContent makes at most one request per configured provider. Fallback
 // occurs only for retryable failures before any response has been emitted.
 func (m *Model) GenerateContent(ctx context.Context, req *model.LLMRequest, stream bool) iter.Seq2[*model.LLMResponse, error] {

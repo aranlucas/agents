@@ -552,6 +552,8 @@ type captureShoppingModel struct {
 
 func (*captureShoppingModel) Name() string { return "capture-shopping" }
 
+func (*captureShoppingModel) Capabilities() model.Capabilities { return model.Capabilities{} }
+
 func (m *captureShoppingModel) GenerateContent(_ context.Context, request *model.LLMRequest, _ bool) iter.Seq2[*model.LLMResponse, error] {
 	m.request = request
 	return func(yield func(*model.LLMResponse, error) bool) {
@@ -570,6 +572,8 @@ type shoppingToolModel struct {
 }
 
 func (*shoppingToolModel) Name() string { return "shopping-tool" }
+
+func (*shoppingToolModel) Capabilities() model.Capabilities { return model.Capabilities{} }
 
 func (m *shoppingToolModel) GenerateContent(_ context.Context, _ *model.LLMRequest, _ bool) iter.Seq2[*model.LLMResponse, error] {
 	call := m.call
@@ -670,6 +674,8 @@ type shoppingCoordinatorModel struct {
 }
 
 func (*shoppingCoordinatorModel) Name() string { return "shopping-coordinator" }
+
+func (*shoppingCoordinatorModel) Capabilities() model.Capabilities { return model.Capabilities{} }
 
 func (m *shoppingCoordinatorModel) GenerateContent(_ context.Context, _ *model.LLMRequest, _ bool) iter.Seq2[*model.LLMResponse, error] {
 	call := m.call
