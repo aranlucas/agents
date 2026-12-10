@@ -77,7 +77,9 @@ type scriptedModel struct {
 	sawTransferTool bool
 }
 
-func (*scriptedModel) Name() string { return "scripted" }
+func (*scriptedModel) Name() string                     { return "scripted" }
+func (*scriptedModel) Capabilities() model.Capabilities { return model.Capabilities{} }
+
 func (m *scriptedModel) GenerateContent(_ context.Context, request *model.LLMRequest, _ bool) iter.Seq2[*model.LLMResponse, error] {
 	m.mu.Lock()
 	index := m.index

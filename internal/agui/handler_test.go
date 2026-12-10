@@ -899,6 +899,8 @@ type fakeModel struct{}
 
 func (m *fakeModel) Name() string { return "fake-resume-model" }
 
+func (*fakeModel) Capabilities() model.Capabilities { return model.Capabilities{} }
+
 func (m *fakeModel) GenerateContent(ctx context.Context, req *model.LLMRequest, stream bool) iter.Seq2[*model.LLMResponse, error] {
 	return func(yield func(*model.LLMResponse, error) bool) {
 		if hasFunctionResponse(req.Contents) {
@@ -921,6 +923,8 @@ func (m *fakeModel) GenerateContent(ctx context.Context, req *model.LLMRequest, 
 type fakeReasoningModel struct{}
 
 func (m *fakeReasoningModel) Name() string { return "fake-reasoning-model" }
+
+func (*fakeReasoningModel) Capabilities() model.Capabilities { return model.Capabilities{} }
 
 func (m *fakeReasoningModel) GenerateContent(ctx context.Context, req *model.LLMRequest, stream bool) iter.Seq2[*model.LLMResponse, error] {
 	return func(yield func(*model.LLMResponse, error) bool) {
@@ -945,6 +949,8 @@ type fakeErrorModel struct{ err error }
 
 func (m *fakeErrorModel) Name() string { return "fake-error-model" }
 
+func (*fakeErrorModel) Capabilities() model.Capabilities { return model.Capabilities{} }
+
 func (m *fakeErrorModel) GenerateContent(ctx context.Context, req *model.LLMRequest, stream bool) iter.Seq2[*model.LLMResponse, error] {
 	return func(yield func(*model.LLMResponse, error) bool) {
 		yield(nil, m.err)
@@ -955,6 +961,8 @@ type fakeADKResponseErrorModel struct{ message string }
 
 func (*fakeADKResponseErrorModel) Name() string { return "fake-adk-response-error" }
 
+func (*fakeADKResponseErrorModel) Capabilities() model.Capabilities { return model.Capabilities{} }
+
 func (m *fakeADKResponseErrorModel) GenerateContent(context.Context, *model.LLMRequest, bool) iter.Seq2[*model.LLMResponse, error] {
 	return func(yield func(*model.LLMResponse, error) bool) {
 		yield(&model.LLMResponse{ErrorCode: "429", ErrorMessage: m.message}, nil)
@@ -964,6 +972,8 @@ func (m *fakeADKResponseErrorModel) GenerateContent(context.Context, *model.LLMR
 type fakePanicModel struct{}
 
 func (*fakePanicModel) Name() string { return "fake-panic" }
+
+func (*fakePanicModel) Capabilities() model.Capabilities { return model.Capabilities{} }
 
 func (*fakePanicModel) GenerateContent(context.Context, *model.LLMRequest, bool) iter.Seq2[*model.LLMResponse, error] {
 	return func(yield func(*model.LLMResponse, error) bool) {
@@ -985,6 +995,8 @@ type fakeTimeoutModel struct{}
 
 func (*fakeTimeoutModel) Name() string { return "fake-timeout-model" }
 
+func (*fakeTimeoutModel) Capabilities() model.Capabilities { return model.Capabilities{} }
+
 func (*fakeTimeoutModel) GenerateContent(ctx context.Context, _ *model.LLMRequest, _ bool) iter.Seq2[*model.LLMResponse, error] {
 	return func(yield func(*model.LLMResponse, error) bool) {
 		<-ctx.Done()
@@ -1005,6 +1017,8 @@ type fakeClientToolModel struct{}
 
 func (m *fakeClientToolModel) Name() string { return "fake-client-tool-model" }
 
+func (*fakeClientToolModel) Capabilities() model.Capabilities { return model.Capabilities{} }
+
 func (m *fakeClientToolModel) GenerateContent(ctx context.Context, req *model.LLMRequest, stream bool) iter.Seq2[*model.LLMResponse, error] {
 	return func(yield func(*model.LLMResponse, error) bool) {
 		if hasFunctionResponse(req.Contents) {
@@ -1023,6 +1037,8 @@ func (m *fakeClientToolModel) GenerateContent(ctx context.Context, req *model.LL
 type fakeSuggestionToolModel struct{}
 
 func (m *fakeSuggestionToolModel) Name() string { return "fake-suggestion-tool-model" }
+
+func (*fakeSuggestionToolModel) Capabilities() model.Capabilities { return model.Capabilities{} }
 
 func (m *fakeSuggestionToolModel) GenerateContent(ctx context.Context, req *model.LLMRequest, stream bool) iter.Seq2[*model.LLMResponse, error] {
 	return func(yield func(*model.LLMResponse, error) bool) {
@@ -1055,6 +1071,8 @@ func (m *fakeCapturingModel) request() *model.LLMRequest {
 	defer m.mu.Unlock()
 	return m.got
 }
+
+func (*fakeCapturingModel) Capabilities() model.Capabilities { return model.Capabilities{} }
 
 func (m *fakeCapturingModel) GenerateContent(ctx context.Context, req *model.LLMRequest, stream bool) iter.Seq2[*model.LLMResponse, error] {
 	m.mu.Lock()

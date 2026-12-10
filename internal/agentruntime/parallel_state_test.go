@@ -31,6 +31,8 @@ type parallelStateModel struct {
 
 func (*parallelStateModel) Name() string { return "parallel-state-model" }
 
+func (*parallelStateModel) Capabilities() model.Capabilities { return model.Capabilities{} }
+
 func (m *parallelStateModel) GenerateContent(_ context.Context, request *model.LLMRequest, _ bool) iter.Seq2[*model.LLMResponse, error] {
 	return func(yield func(*model.LLMResponse, error) bool) {
 		for _, content := range request.Contents {

@@ -144,7 +144,7 @@ func TestDelayedDuplicateFinalizeCannotDeleteUnchangedReferencedArtifact(t *test
 	}
 	if _, err := base.Load(t.Context(), &artifact.LoadRequest{
 		AppName: groceryLibraryApp, UserID: "user_1", SessionID: "user_1",
-		FileName: shoppingProfileArtifactName, Version: 1,
+		FileName: shoppingProfileArtifactName, Version: new(int64(1)),
 	}); err != nil {
 		t.Fatalf("currently referenced version was deleted: %v", err)
 	}
@@ -215,7 +215,7 @@ func TestLinkKrogerAccountDeletesOldArtifactsAndSuppressesUnchangedRelink(t *tes
 	for version := int64(1); version <= 3; version++ {
 		if loaded, err := base.Load(t.Context(), &artifact.LoadRequest{
 			AppName: groceryLibraryApp, UserID: oldUserID, SessionID: oldUserID,
-			FileName: shoppingProfileArtifactName, Version: version,
+			FileName: shoppingProfileArtifactName, Version: new(version),
 		}); err == nil {
 			t.Fatalf("old version %d still exists: %#v", version, loaded)
 		}
@@ -497,7 +497,7 @@ func TestShoppingProfileRetentionRetriesDurableCleanupWithoutNewMutation(t *test
 	}
 	if _, err := base.Load(t.Context(), &artifact.LoadRequest{
 		AppName: groceryLibraryApp, UserID: "user_1", SessionID: "user_1",
-		FileName: shoppingProfileArtifactName, Version: 1,
+		FileName: shoppingProfileArtifactName, Version: new(int64(1)),
 	}); err != nil {
 		t.Fatalf("canonical referenced artifact was pruned: %v", err)
 	}
@@ -589,7 +589,7 @@ func TestShoppingProfileRetentionSchedulesAndDrainsBoundedBatchesWithoutMutation
 	}
 	if _, err := base.Load(t.Context(), &artifact.LoadRequest{
 		AppName: groceryLibraryApp, UserID: "user_1", SessionID: "user_1",
-		FileName: shoppingProfileArtifactName, Version: 1,
+		FileName: shoppingProfileArtifactName, Version: new(int64(1)),
 	}); err != nil {
 		t.Fatalf("canonical referenced artifact was pruned: %v", err)
 	}
@@ -827,8 +827,10 @@ func (s *explicitArtifactService) Load(_ context.Context, request *artifact.Load
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	versions := s.artifacts[key]
-	version := request.Version
-	if version == 0 {
+	var version int64
+	if request.Version != nil {
+		version = *request.Version
+	} else {
 		for candidate := range versions {
 			if candidate > version {
 				version = candidate
@@ -852,11 +854,11 @@ func (s *explicitArtifactService) Delete(_ context.Context, request *artifact.De
 	key := explicitArtifactKey{request.AppName, request.UserID, request.SessionID, request.FileName}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if request.Version == 0 {
+	if request.Version == nil {
 		delete(s.artifacts, key)
 		return nil
 	}
-	delete(s.artifacts[key], request.Version)
+	delete(s.artifacts[key], *request.Version)
 	return nil
 }
 
@@ -908,7 +910,11 @@ func (s *explicitArtifactService) GetArtifactVersion(_ context.Context, request 
 	if err := request.Validate(); err != nil {
 		return nil, err
 	}
-	return &artifact.GetArtifactVersionResponse{ArtifactVersion: &artifact.ArtifactVersion{Version: request.Version}}, nil
+	var version int64
+	if request.Version != nil {
+		version = *request.Version
+	}
+	return &artifact.GetArtifactVersionResponse{ArtifactVersion: &artifact.ArtifactVersion{Version: version}}, nil
 }
 
 func (s *countingArtifactService) SaveVersion(ctx context.Context, request *artifact.SaveRequest, version int64) (*artifact.SaveResponse, error) {
@@ -927,7 +933,11 @@ func (s *countingArtifactService) Versions(ctx context.Context, request *artifac
 
 func (s *countingArtifactService) Delete(ctx context.Context, request *artifact.DeleteRequest) error {
 	s.mu.Lock()
-	s.deleted = append(s.deleted, request.Version)
+	var version int64 // 0 records a delete of every version.
+	if request.Version != nil {
+		version = *request.Version
+	}
+	s.deleted = append(s.deleted, version)
 	s.mu.Unlock()
 	return s.ArtifactService.Delete(ctx, request)
 }

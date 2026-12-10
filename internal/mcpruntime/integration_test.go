@@ -28,7 +28,9 @@ import (
 
 type callModel struct{ toolName string }
 
-func (callModel) Name() string { return "mcp-fixture" }
+func (callModel) Name() string                     { return "mcp-fixture" }
+func (callModel) Capabilities() model.Capabilities { return model.Capabilities{} }
+
 func (m callModel) GenerateContent(_ context.Context, req *model.LLMRequest, _ bool) iter.Seq2[*model.LLMResponse, error] {
 	return func(yield func(*model.LLMResponse, error) bool) {
 		for _, content := range req.Contents {

@@ -86,6 +86,8 @@ type fakeModel struct{}
 
 func (fakeModel) Name() string { return "fake-model" }
 
+func (fakeModel) Capabilities() model.Capabilities { return model.Capabilities{} }
+
 func (fakeModel) GenerateContent(_ context.Context, _ *model.LLMRequest, _ bool) iter.Seq2[*model.LLMResponse, error] {
 	return func(yield func(*model.LLMResponse, error) bool) {
 		yield(&model.LLMResponse{Content: &genai.Content{Role: "model", Parts: []*genai.Part{{Text: "ok"}}}, TurnComplete: true}, nil)

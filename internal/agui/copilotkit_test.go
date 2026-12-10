@@ -280,6 +280,8 @@ type disconnectSurvivalModel struct {
 
 func (m *disconnectSurvivalModel) Name() string { return "disconnect-survival-model" }
 
+func (*disconnectSurvivalModel) Capabilities() model.Capabilities { return model.Capabilities{} }
+
 func (m *disconnectSurvivalModel) GenerateContent(ctx context.Context, _ *model.LLMRequest, _ bool) iter.Seq2[*model.LLMResponse, error] {
 	return func(yield func(*model.LLMResponse, error) bool) {
 		m.contexts <- ctx
@@ -300,6 +302,8 @@ type disconnectCancellationModel struct {
 }
 
 func (*disconnectCancellationModel) Name() string { return "disconnect-cancellation-model" }
+
+func (*disconnectCancellationModel) Capabilities() model.Capabilities { return model.Capabilities{} }
 
 func (m *disconnectCancellationModel) GenerateContent(ctx context.Context, _ *model.LLMRequest, _ bool) iter.Seq2[*model.LLMResponse, error] {
 	return func(yield func(*model.LLMResponse, error) bool) {
@@ -483,6 +487,8 @@ type cancellationObservingModel struct {
 }
 
 func (*cancellationObservingModel) Name() string { return "cancellation-observing-model" }
+
+func (*cancellationObservingModel) Capabilities() model.Capabilities { return model.Capabilities{} }
 
 func (m *cancellationObservingModel) GenerateContent(ctx context.Context, _ *model.LLMRequest, _ bool) iter.Seq2[*model.LLMResponse, error] {
 	return func(yield func(*model.LLMResponse, error) bool) {

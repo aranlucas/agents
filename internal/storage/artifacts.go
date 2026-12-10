@@ -138,9 +138,9 @@ func (s *ArtifactService) Delete(ctx context.Context, req *artifact.DeleteReques
 		SQL:    `DELETE FROM artifacts WHERE app_name = ? AND user_id = ? AND session_id = ? AND file_name = ?`,
 		Params: []any{req.AppName, req.UserID, req.SessionID, req.FileName},
 	}
-	if req.Version != 0 {
+	if req.Version != nil {
 		statement.SQL += ` AND version = ?`
-		statement.Params = append(statement.Params, req.Version)
+		statement.Params = append(statement.Params, *req.Version)
 	}
 	_, err := s.db.Run(ctx, statement)
 	return err
@@ -227,9 +227,9 @@ func (s *ArtifactService) GetArtifactVersion(ctx context.Context, req *artifact.
 	}}, nil
 }
 
-// load reads one version (the latest when version is 0) and verifies the
+// load reads one version (the latest when version is nil) and verifies the
 // stored digest before decoding it.
-func (s *ArtifactService) load(ctx context.Context, app, user, session, fileName string, version int64) (artifactRow, *genai.Part, error) {
+func (s *ArtifactService) load(ctx context.Context, app, user, session, fileName string, version *int64) (artifactRow, *genai.Part, error) {
 	if err := validArtifactScope(app, user, session, fileName); err != nil {
 		return artifactRow{}, nil, err
 	}
@@ -238,9 +238,9 @@ func (s *ArtifactService) load(ctx context.Context, app, user, session, fileName
 			WHERE app_name = ? AND user_id = ? AND session_id = ? AND file_name = ?`,
 		Params: []any{app, user, session, fileName},
 	}
-	if version != 0 {
+	if version != nil {
 		statement.SQL += ` AND version = ?`
-		statement.Params = append(statement.Params, version)
+		statement.Params = append(statement.Params, *version)
 	}
 	statement.SQL += ` ORDER BY version DESC LIMIT 1`
 	results, err := s.db.Run(ctx, statement)

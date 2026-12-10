@@ -383,7 +383,7 @@ func (s *Store) cleanupShoppingProfileArtifacts(ctx context.Context, userID stri
 		}
 		if err := s.artifacts.Delete(ctx, &artifact.DeleteRequest{
 			AppName: groceryLibraryApp, UserID: userID, SessionID: userID,
-			FileName: shoppingProfileArtifactName, Version: version,
+			FileName: shoppingProfileArtifactName, Version: new(version),
 		}); err != nil {
 			return false, fmt.Errorf("delete old shopping profile artifact: %w", err)
 		}
@@ -484,7 +484,7 @@ func (s *Store) saveShoppingProfileArtifact(ctx context.Context, userID string, 
 func (s *Store) shoppingProfileArtifactMatches(ctx context.Context, userID string, version int64, data []byte) (bool, error) {
 	loaded, err := s.artifacts.Load(ctx, &artifact.LoadRequest{
 		AppName: groceryLibraryApp, UserID: userID, SessionID: userID,
-		FileName: shoppingProfileArtifactName, Version: version,
+		FileName: shoppingProfileArtifactName, Version: new(version),
 	})
 	if err != nil {
 		return false, err

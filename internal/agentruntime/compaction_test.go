@@ -28,7 +28,9 @@ type recallModel struct {
 	lastPromptBytes int
 }
 
-func (*recallModel) Name() string { return "recall-fixture" }
+func (*recallModel) Name() string                     { return "recall-fixture" }
+func (*recallModel) Capabilities() model.Capabilities { return model.Capabilities{} }
+
 func (m *recallModel) GenerateContent(_ context.Context, req *model.LLMRequest, _ bool) iter.Seq2[*model.LLMResponse, error] {
 	return func(yield func(*model.LLMResponse, error) bool) {
 		encoded, err := json.Marshal(req)
