@@ -17,6 +17,7 @@ require (
 	github.com/wI2L/jsondiff v0.7.2
 	go.opentelemetry.io/otel v1.48.0
 	go.opentelemetry.io/otel/trace v1.48.0
+	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/net v0.63.0
 	golang.org/x/sync v0.25.0
 	google.golang.org/adk/v2 v2.9.0

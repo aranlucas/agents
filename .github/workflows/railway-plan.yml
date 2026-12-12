@@ -22,6 +22,7 @@ jobs:
     if: ${{ github.event.pull_request.draft != true }}
     name: Lint Railway configuration
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -34,20 +35,32 @@ jobs:
 
   plan:
     name: Plan Railway configuration (production)
+    needs: lint
     # Fork and Dependabot pull requests don't receive repository secrets.
     if: ${{ (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]') && github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The CLI evaluates .railway/railway.go with go run.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-      - uses: railwayapp/config@71a26b7e0f7abd0a2c5700007f2dfe2722c1fb4e # v1.3.0
+      # The action uploads before commenting. Keep that artifact out of apply's lookup.
+      - id: plan
+        uses: railwayapp/config@71a26b7e0f7abd0a2c5700007f2dfe2722c1fb4e # v1.3.0
         with:
           command: plan
           railway-token: ${{ secrets.RAILWAY_TOKEN_PRODUCTION }}
           cli-version: 5.71.0
-          artifact-name: railway-plan-production
+          artifact-name: railway-plan-candidate
           plan-path: railway-plan-production.json
           comment: true
+
+      - name: Publish plan for apply
+        if: success() && steps.plan.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: railway-plan-production
+          path: railway-plan-production.json
+          if-no-files-found: error
