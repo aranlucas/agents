@@ -153,6 +153,17 @@ func New(cfg config.Config, deps Dependencies) (http.Handler, error) {
 		}
 	}
 
+	mux.HandleFunc("GET /session", func(w http.ResponseWriter, r *http.Request) {
+		identity, ok := auth.FromContext(r.Context())
+		if !ok || identity.Subject == "" {
+			writeGatewayJSONError(w, http.StatusUnauthorized, "missing_subject")
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		if err := common.WriteJSON(w, http.StatusOK, map[string]string{"sub": identity.Subject}); err != nil {
+			log.Printf("write session: %v", err)
+		}
+	})
 	mux.HandleFunc("GET /live", livenessHandler(deps))
 	mux.HandleFunc("GET /ready", rootHealthHandler(deps))
 	// Keep /health as a readiness alias for existing monitors and clients.
@@ -181,7 +192,7 @@ func New(cfg config.Config, deps Dependencies) (http.Handler, error) {
 	return auth.CORS(cfg.HTTP.Origins, routed), nil
 }
 
-// withKrogerToken admits the caller's shopping MCP token only on agent runs,
+// withKrogerToken admits the caller's shopping MCP token on /session and eligible runs,
 // and only once the shared auth's signature, the shopping MCP audience, expiry
 // and scope check out and the token belongs to the signed-in user. Kroger
 // tokens themselves never reach the gateway: the shopping MCP gets them from
@@ -194,7 +205,7 @@ func withKrogerToken(verifier ClaimsVerifier, next http.Handler) http.Handler {
 			return
 		}
 		identity, ok := auth.FromContext(r.Context())
-		if verifier == nil || !ok || identity.Public || !startsAgentRun(r) {
+		if verifier == nil || !ok || identity.Public || (!startsAgentRun(r) && r.URL.Path != "/session") {
 			next.ServeHTTP(w, withoutKrogerToken(r))
 			return
 		}

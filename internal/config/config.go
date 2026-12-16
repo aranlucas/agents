@@ -324,16 +324,13 @@ func loadAuth(getenv func(string) string, environment Environment) (Auth, error)
 		}
 		result.Audience = developmentAuthAudience
 	}
-	if err := validateHTTPSURL("AUTH_ISSUER", result.Issuer); err != nil {
-		return Auth{}, err
-	}
-	if strings.HasSuffix(result.Issuer, "/") {
-		return Auth{}, errors.New("AUTH_ISSUER must not end with a slash")
+	if result.Issuer != defaultAuthIssuer {
+		return Auth{}, errors.New("AUTH_ISSUER must match the shared auth exactly")
 	}
 	if err := validateHTTPSURL("AUTH_AUDIENCE", result.Audience); err != nil {
 		return Auth{}, err
 	}
-	legacy, err := loadLegacyUserIDs(env(getenv, "LEGACY_USER_IDS_BY_SUB"))
+	legacy, err := ParseLegacyUserIDs(env(getenv, "LEGACY_USER_IDS_BY_SUB"))
 	if err != nil {
 		return Auth{}, err
 	}
@@ -341,9 +338,9 @@ func loadAuth(getenv func(string) string, environment Environment) (Auth, error)
 	return result, nil
 }
 
-// loadLegacyUserIDs parses comma-separated <sub>=<Clerk user ID> pairs. Errors
+// ParseLegacyUserIDs parses comma-separated <sub>=<Clerk user ID> pairs. Errors
 // name the entry by position and never echo account identifiers.
-func loadLegacyUserIDs(raw string) (map[string]string, error) {
+func ParseLegacyUserIDs(raw string) (map[string]string, error) {
 	if raw == "" {
 		return nil, nil
 	}
@@ -353,7 +350,7 @@ func loadLegacyUserIDs(raw string) (map[string]string, error) {
 		subject, userID, found := strings.Cut(entry, "=")
 		subject, userID = strings.TrimSpace(subject), strings.TrimSpace(userID)
 		switch {
-		case !found || subject == "" || userID == "" || len(subject) > maximumIdentifier || len(userID) > maximumIdentifier:
+		case !found || subject == "anonymous" || strings.HasPrefix(subject, legacyUserIDPrefix) || strings.ContainsAny(userID, "=\r\n") || strings.ContainsAny(subject, "\r\n") || subject == "" || userID == "" || len(subject) > maximumIdentifier || len(userID) > maximumIdentifier:
 			return nil, fmt.Errorf("LEGACY_USER_IDS_BY_SUB entry %d must be <sub>=<Clerk user ID>", index+1)
 		case !strings.HasPrefix(userID, legacyUserIDPrefix):
 			return nil, fmt.Errorf("LEGACY_USER_IDS_BY_SUB entry %d must map to a Clerk user ID (%s...)", index+1, legacyUserIDPrefix)

@@ -297,3 +297,18 @@ func hmacWithPublicKey(t *testing.T, key *rsa.PublicKey) string {
 	}
 	return signed
 }
+
+func TestRejectRS384WithTrustedRSAKey(t *testing.T) {
+	server := authtest.NewServer(t)
+	verifier := newTestVerifier(t, server)
+	token := jwt.NewWithClaims(jwt.SigningMethodRS384, authtest.Claims("user-a", time.Now()))
+	token.Header["kid"] = "key-0"
+	token.Header["typ"] = "at+jwt"
+	raw, err := token.SignedString(authtest.Key(t, 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = verifier.Verify(t.Context(), raw); err == nil {
+		t.Fatal("accepted RS384")
+	}
+}

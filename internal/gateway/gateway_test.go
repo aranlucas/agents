@@ -266,6 +266,20 @@ func TestGatewayAcceptsOnlySharedAuthTokensForItsAudience(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, tc := range []struct {
+		subject string
+		status  int
+	}{{"", 401}, {"user_2legacy", 401}, {"anonymous", 401}, {"user-a", 200}} {
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/session", nil)
+		if tc.subject != "" {
+			request.Header.Set("Authorization", "Bearer "+issuer.Token(t, tc.subject))
+		}
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, request)
+		if recorder.Code != tc.status || (tc.status == 200 && strings.TrimSpace(recorder.Body.String()) != `{"sub":"user-a"}`) {
+			t.Errorf("session %q: %d %s", tc.subject, recorder.Code, recorder.Body.String())
+		}
+	}
 	readState := func(token string) (int, string) {
 		request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/travel/agents/state", strings.NewReader(`{"threadId":"legacy-thread"}`))
 		if token != "" {
@@ -542,5 +556,14 @@ func assertSuggestionRoute(t *testing.T, h http.Handler, path, token string, wan
 	h.ServeHTTP(rr, req)
 	if rr.Code != want {
 		t.Fatalf("POST %s = %d, want %d: %s", path, rr.Code, want, rr.Body.String())
+	}
+}
+
+func TestSessionChecksShoppingOwner(t *testing.T) {
+	for token, status := range map[string]int{"kroger-user-a": 200, "kroger-user-b": 401, "forged": 401} {
+		recorder := serveKroger(t, newKrogerTokens(), http.MethodGet, "/session", token, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
+		if recorder.Code != status {
+			t.Errorf("%s: %d", token, recorder.Code)
+		}
 	}
 }

@@ -123,13 +123,17 @@ func TestLoadAuthDefaultsOutsideProduction(t *testing.T) {
 		t.Fatalf("development auth = %#v", cfg.Auth)
 	}
 
-	env["AUTH_ISSUER"] = " https://auth.example.com/api/auth "
+	env["AUTH_ISSUER"] = "https://auth.example.com/api/auth"
+	if _, err := Load(func(key string) string { return env[key] }); err == nil {
+		t.Fatal("accepted untrusted issuer")
+	}
+	delete(env, "AUTH_ISSUER")
 	env["AUTH_AUDIENCE"] = "https://agents.example.com"
 	cfg, err = Load(func(key string) string { return env[key] })
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Auth.Issuer != "https://auth.example.com/api/auth" || cfg.Auth.Audience != "https://agents.example.com" || cfg.Auth.JWKSURL() != "https://auth.example.com/api/auth/jwks" {
+	if cfg.Auth.Issuer != defaultAuthIssuer || cfg.Auth.Audience != "https://agents.example.com" || cfg.Auth.JWKSURL() != defaultAuthIssuer+"/jwks" {
 		t.Fatalf("auth overrides = %#v", cfg.Auth)
 	}
 }

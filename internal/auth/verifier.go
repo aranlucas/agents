@@ -30,7 +30,7 @@ const (
 	maximumTokenBytes = 16 << 10
 	maximumSubject    = 256
 	minimumRSABits    = 2048
-	clockLeeway       = 5 * time.Second
+	clockLeeway       = 0
 	// forcedRefreshInterval bounds JWKS fetches for unknown key IDs.
 	forcedRefreshInterval = 30 * time.Second
 )
@@ -138,11 +138,11 @@ func (v *Verifier) Claims(ctx context.Context, raw string) (Claims, error) {
 		return Claims{}, errInvalidToken
 	}
 	expected := jwt.Expected{Issuer: v.requirements.Issuer, AnyAudience: jwt.Audience{v.requirements.Audience}, Time: v.now()}
-	if registered.Expiry == nil || registered.ValidateWithLeeway(expected, clockLeeway) != nil {
+	if registered.Expiry == nil || !expected.Time.Before(registered.Expiry.Time()) || registered.ValidateWithLeeway(expected, clockLeeway) != nil {
 		return Claims{}, errInvalidToken
 	}
 	subject := registered.Subject
-	if subject == "" || subject != strings.TrimSpace(subject) || len(subject) > maximumSubject {
+	if subject == "anonymous" || strings.HasPrefix(subject, "user_") || subject == "" || subject != strings.TrimSpace(subject) || len(subject) > maximumSubject {
 		return Claims{}, errInvalidToken
 	}
 	scopes := strings.Fields(extra.Scope)
