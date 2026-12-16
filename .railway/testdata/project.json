@@ -70,6 +70,9 @@
         "BRAVE_API_KEY": {
           "type": "preserve"
         },
+        "TRVL_MCP_TOKEN": {
+          "type": "preserve"
+        },
         "SENTRY_DSN": {
           "type": "preserve"
         }

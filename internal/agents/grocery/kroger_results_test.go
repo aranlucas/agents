@@ -42,7 +42,7 @@ func TestMCPFrameworkResults(t *testing.T) {
 			t.Cleanup(httpServer.Close)
 			for name, toolset := range map[string]tool.Toolset{
 				"kroger": NewKroger(httpServer.Client(), httpServer.URL),
-				"travel": travel.NewTRVL(httpServer.URL, httpServer.Client()),
+				"travel": travel.NewTRVL(httpServer.URL, "fixture-token", httpServer.Client()),
 			} {
 				t.Run(name, func(t *testing.T) {
 					if closer, ok := toolset.(io.Closer); ok {

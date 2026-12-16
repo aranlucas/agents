@@ -247,7 +247,7 @@ func (f *fakeClerkBackend) OAuthConnections(_ context.Context, userID string) (c
 }
 
 func TestOAuthCredentialsAreResolvedAfterClerkAuthentication(t *testing.T) {
-	for _, path := range []string{"/grocery/agui", "/agent/grocery/run"} {
+	for _, path := range []string{"/grocery/agui", "/agent/grocery/run", "/agent/grocery/suggest", "/wellness/agui", "/agent/wellness/run"} {
 		t.Run(path, func(t *testing.T) {
 			backend := &fakeClerkBackend{connections: clerk.ConnectionState{
 				KrogerToken: "kroger-secret",
@@ -287,6 +287,38 @@ func TestOAuthCredentialsSkipRoutesWithoutProviderTools(t *testing.T) {
 			recorder := httptest.NewRecorder()
 
 			handler.ServeHTTP(recorder, request)
+
+			if recorder.Code != http.StatusNoContent {
+				t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
+			}
+			if len(backend.lookups) != 0 {
+				t.Fatalf("unexpected Clerk lookups=%v", backend.lookups)
+			}
+		})
+	}
+}
+
+// Only agent runs read the Kroger token, so a Clerk outage must not break
+// requests that read state, reconnect to, or stop a grocery or wellness run.
+func TestOAuthCredentialsAreFetchedOnlyForAgentRuns(t *testing.T) {
+	for _, request := range []struct{ method, path string }{
+		{http.MethodPost, "/grocery/agents/state"},
+		{http.MethodPost, "/wellness/agents/state"},
+		{http.MethodPost, "/agent/grocery/connect"},
+		{http.MethodPost, "/agent/wellness/stop/thread-1"},
+		{http.MethodGet, "/grocery/agui/capabilities"},
+		{http.MethodGet, "/wellness/health"},
+	} {
+		t.Run(request.method+" "+request.path, func(t *testing.T) {
+			backend := &fakeClerkBackend{err: errors.New("Clerk unavailable")}
+			handler := auth.RequireIdentity(nil, withOAuthCredentials(backend, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(http.StatusNoContent)
+			})), acceptingVerifier{})
+			req := httptest.NewRequestWithContext(t.Context(), request.method, request.path, nil)
+			req.Header.Set("Authorization", "Bearer clerk-session")
+			recorder := httptest.NewRecorder()
+
+			handler.ServeHTTP(recorder, req)
 
 			if recorder.Code != http.StatusNoContent {
 				t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())

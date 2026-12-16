@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestBackendResolvesOAuthConnections(t *testing.T) {
@@ -130,5 +131,29 @@ func TestBackendUsesWorkingOAuthAliasAfterAnotherAliasFails(t *testing.T) {
 	state, err := backend.OAuthConnections(t.Context(), "real-user")
 	if err != nil || !state.Kroger || state.KrogerToken != "redacted" {
 		t.Fatalf("state=%#v err=%v", state, err)
+	}
+}
+
+func TestBackendReadsTokenExpiry(t *testing.T) {
+	expiry := time.Date(2026, 12, 15, 12, 30, 0, 0, time.UTC)
+	for name, expiresAt := range map[string]int64{"seconds": expiry.Unix(), "milliseconds": expiry.UnixMilli()} {
+		t.Run(name, func(t *testing.T) {
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+				if !strings.Contains(request.URL.Path, "oauth_custom_shopping") {
+					_ = json.MarshalWrite(w, map[string]any{"data": []any{}, "total_count": 0})
+					return
+				}
+				_ = json.MarshalWrite(w, map[string]any{"data": []any{map[string]any{"token": "redacted", "expires_at": expiresAt}}, "total_count": 1})
+			}))
+			defer server.Close()
+			backend, err := NewBackend(server.Client(), server.URL, "secret")
+			if err != nil {
+				t.Fatal(err)
+			}
+			state, err := backend.OAuthConnections(t.Context(), "real-user")
+			if err != nil || !state.KrogerExpiresAt.Equal(expiry) {
+				t.Fatalf("expiry = %v, want %v (err %v)", state.KrogerExpiresAt, expiry, err)
+			}
+		})
 	}
 }

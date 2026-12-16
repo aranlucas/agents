@@ -99,7 +99,7 @@ func TestMCPMetadataAndConnectionsFollowRunLifetime(t *testing.T) {
 			if name == "kroger" {
 				set = grocery.NewKroger(httpServer.Client(), httpServer.URL)
 			} else {
-				trvl := travel.NewTRVL(httpServer.URL, httpServer.Client())
+				trvl := travel.NewTRVL(httpServer.URL, "trvl-token", httpServer.Client())
 				set, closeShared = trvl, trvl.Close
 				defer func() { _ = closeShared() }()
 			}
@@ -158,6 +158,9 @@ func TestMCPMetadataAndConnectionsFollowRunLifetime(t *testing.T) {
 			}
 			if name == "kroger" && (len(authorizations) != 2 || authorizations[0] != "Bearer token-a" || authorizations[1] != "Bearer token-b") {
 				t.Errorf("wrong token isolation")
+			}
+			if name == "travel" && (len(authorizations) != 2 || authorizations[0] != "Bearer trvl-token" || authorizations[1] != "Bearer trvl-token") {
+				t.Errorf("travel tool calls sent Authorization %q, want the configured TRVL token", authorizations)
 			}
 		})
 	}

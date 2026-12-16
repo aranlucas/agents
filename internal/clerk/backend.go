@@ -23,6 +23,8 @@ type Backend interface {
 type ConnectionState struct {
 	Kroger      bool   `json:"kroger"`
 	KrogerToken string `json:"-"`
+	// KrogerExpiresAt is when Clerk says KrogerToken expires; zero if unknown.
+	KrogerExpiresAt time.Time `json:"-"`
 }
 
 var ErrNotConfigured = errors.New("clerk backend is not configured")
@@ -90,12 +92,36 @@ func (b *SDKBackend) OAuthConnections(ctx context.Context, clerkUserID string) (
 		if len(tokens.OAuthAccessTokens) > 0 && tokens.OAuthAccessTokens[0].Token != "" {
 			*provider.target = true
 			*provider.token = tokens.OAuthAccessTokens[0].Token
+			state.KrogerExpiresAt = firstTokenExpiry(tokens)
 		}
 	}
 	if !state.Kroger && len(lookupErrors) > 0 {
 		return ConnectionState{}, errors.Join(lookupErrors...)
 	}
 	return state, nil
+}
+
+// firstTokenExpiry reads expires_at, which the Clerk SDK does not decode, from
+// the raw response. Clerk documents it only as a Unix timestamp and uses
+// milliseconds for other timestamps, so values too large to be seconds are
+// read as milliseconds.
+func firstTokenExpiry(tokens *clerksdk.OAuthAccessTokenList) time.Time {
+	if tokens == nil || tokens.Response == nil {
+		return time.Time{}
+	}
+	var raw struct {
+		Data []struct {
+			ExpiresAt *int64 `json:"expires_at"`
+		} `json:"data"`
+	}
+	if json.Unmarshal(tokens.Response.RawJSON, &raw) != nil || len(raw.Data) == 0 || raw.Data[0].ExpiresAt == nil || *raw.Data[0].ExpiresAt <= 0 {
+		return time.Time{}
+	}
+	expiresAt := *raw.Data[0].ExpiresAt
+	if expiresAt >= 1e12 {
+		return time.UnixMilli(expiresAt)
+	}
+	return time.Unix(expiresAt, 0)
 }
 
 func isDisconnectedOAuthGrant(err error) bool {

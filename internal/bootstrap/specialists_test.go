@@ -1,6 +1,8 @@
 package bootstrap
 
 import (
+	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -25,6 +27,23 @@ func TestSpecialistsDriveRegistryFromCatalog(t *testing.T) {
 		if entry.AppName != spec.AppName || entry.Public || entry.Timeout != spec.Timeout {
 			t.Fatalf("registry entry for %s = %#v, spec = %#v", spec.Route, entry, spec)
 		}
+	}
+}
+
+func TestSpecialistsCarryHealthChecksIntoRegistry(t *testing.T) {
+	specialists := testSpecialists(t)
+	rejected := errors.New("trvl rejected the token")
+	specialists.Travel.Health = func(context.Context) error { return rejected }
+	registry, err := specialists.Registry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	entry, err := registry.Lookup("travel")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entry.Health == nil || !errors.Is(entry.Health(t.Context()), rejected) {
+		t.Fatal("travel health check did not reach the gateway registry; /travel/health would stay green")
 	}
 }
 

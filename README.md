@@ -11,11 +11,11 @@ cp .env.example .env
 make dev
 ~~~
 
-Startup needs `APP_ENV`, `GROQ_API_KEY`, and `OPENROUTER_API_KEY`. In development, Clerk defaults to the repository's test tenant; production also requires `CLERK_JWKS_URL`, `CLERK_ISSUER`, and `ALLOWED_ORIGINS`. `CLERK_SECRET_KEY` enables Kroger OAuth lookup for the grocery agent. Everything else in [.env.example](.env.example) is optional.
+Startup needs `APP_ENV`, `GROQ_API_KEY`, and `OPENROUTER_API_KEY`. In development, Clerk defaults to the repository's test tenant; production also requires `CLERK_JWKS_URL`, `CLERK_ISSUER`, and `ALLOWED_ORIGINS`. `CLERK_SECRET_KEY` enables Kroger OAuth lookup for the grocery agent, and `TRVL_MCP_TOKEN` enables the travel agent's TRVL search tools. Everything else in [.env.example](.env.example) is optional.
 
 Portless serves the gateway at `https://agents.localhost`; its first run may ask for `sudo`. Startup migrates `.data/agents.db` (override with `DATABASE_PATH`).
 
-`/live` reports process liveness. `/ready` (alias `/health`) checks the migrated database without calling model providers.
+`/live` reports process liveness. `/ready` (alias `/health`) checks the migrated database without calling model providers. `/travel/health` reports degraded while `TRVL_MCP_TOKEN` is missing or TRVL rejects it.
 
 ## Checks
 
