@@ -150,6 +150,7 @@ func TestLoadLegacyUserIDs(t *testing.T) {
 	}
 
 	for name, raw := range map[string]string{
+		"anonymous thread":          "anon:thread-123=user_2aaa",
 		"missing separator":         "sub-a",
 		"missing subject":           "=user_2aaa",
 		"missing user ID":           "sub-a=",

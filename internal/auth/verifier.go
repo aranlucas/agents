@@ -142,7 +142,7 @@ func (v *Verifier) Claims(ctx context.Context, raw string) (Claims, error) {
 		return Claims{}, errInvalidToken
 	}
 	subject := registered.Subject
-	if subject == "anonymous" || strings.HasPrefix(subject, "user_") || subject == "" || subject != strings.TrimSpace(subject) || len(subject) > maximumSubject {
+	if subject == "anonymous" || strings.HasPrefix(subject, "anon:") || strings.HasPrefix(subject, "user_") || subject == "" || subject != strings.TrimSpace(subject) || len(subject) > maximumSubject {
 		return Claims{}, errInvalidToken
 	}
 	scopes := strings.Fields(extra.Scope)

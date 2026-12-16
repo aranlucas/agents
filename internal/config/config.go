@@ -350,7 +350,7 @@ func ParseLegacyUserIDs(raw string) (map[string]string, error) {
 		subject, userID, found := strings.Cut(entry, "=")
 		subject, userID = strings.TrimSpace(subject), strings.TrimSpace(userID)
 		switch {
-		case !found || subject == "anonymous" || strings.HasPrefix(subject, legacyUserIDPrefix) || strings.ContainsAny(userID, "=\r\n") || strings.ContainsAny(subject, "\r\n") || subject == "" || userID == "" || len(subject) > maximumIdentifier || len(userID) > maximumIdentifier:
+		case !found || subject == "anonymous" || strings.HasPrefix(subject, "anon:") || strings.HasPrefix(subject, legacyUserIDPrefix) || strings.ContainsAny(userID, "=\r\n") || strings.ContainsAny(subject, "\r\n") || subject == "" || userID == "" || len(subject) > maximumIdentifier || len(userID) > maximumIdentifier:
 			return nil, fmt.Errorf("LEGACY_USER_IDS_BY_SUB entry %d must be <sub>=<Clerk user ID>", index+1)
 		case !strings.HasPrefix(userID, legacyUserIDPrefix):
 			return nil, fmt.Errorf("LEGACY_USER_IDS_BY_SUB entry %d must map to a Clerk user ID (%s...)", index+1, legacyUserIDPrefix)

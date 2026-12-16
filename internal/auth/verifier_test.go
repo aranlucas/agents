@@ -83,6 +83,7 @@ func TestVerifierRejectsInvalidAccessTokens(t *testing.T) {
 		"scope prefix only":    withClaims(func(c jwt.MapClaims) { c["scope"] = authtest.Scope + "-extra" }),
 		"no scope claim":       withClaims(func(c jwt.MapClaims) { delete(c, "scope") }),
 		"missing subject":      withClaims(func(c jwt.MapClaims) { delete(c, "sub") }),
+		"anonymous thread":     withClaims(func(c jwt.MapClaims) { c["sub"] = "anon:thread-123" }),
 		"blank subject":        withClaims(func(c jwt.MapClaims) { c["sub"] = " " }),
 		"oversized subject":    withClaims(func(c jwt.MapClaims) { c["sub"] = strings.Repeat("u", 257) }),
 		"sender-constrained":   withClaims(func(c jwt.MapClaims) { c["cnf"] = map[string]any{"jkt": "thumbprint"} }),
