@@ -78,16 +78,15 @@ func TestLoadProductionFailsClosed(t *testing.T) {
 	base := requiredEnv()
 	base["APP_ENV"] = "production"
 	base["ALLOWED_ORIGINS"] = "https://agents.example.com"
-	base["CLERK_JWKS_URL"] = "https://clerk.example.com/.well-known/jwks.json"
-	base["CLERK_ISSUER"] = "https://clerk.example.com"
+	base["AUTH_AUDIENCE"] = "https://agents.example.com"
 
 	for name, mutate := range map[string]func(map[string]string){
-		"missing origins":    func(env map[string]string) { delete(env, "ALLOWED_ORIGINS") },
-		"HTTP origin":        func(env map[string]string) { env["ALLOWED_ORIGINS"] = "http://agents.example.com" },
-		"missing Clerk JWKS": func(env map[string]string) { delete(env, "CLERK_JWKS_URL") },
-		"missing Clerk issuer": func(env map[string]string) {
-			delete(env, "CLERK_ISSUER")
-		},
+		"missing origins":       func(env map[string]string) { delete(env, "ALLOWED_ORIGINS") },
+		"HTTP origin":           func(env map[string]string) { env["ALLOWED_ORIGINS"] = "http://agents.example.com" },
+		"missing auth audience": func(env map[string]string) { delete(env, "AUTH_AUDIENCE") },
+		"HTTP auth audience":    func(env map[string]string) { env["AUTH_AUDIENCE"] = "http://agents.example.com" },
+		"HTTP auth issuer":      func(env map[string]string) { env["AUTH_ISSUER"] = "http://auth.example.com/api/auth" },
+		"bad legacy user IDs":   func(env map[string]string) { env["LEGACY_USER_IDS_BY_SUB"] = "sub-without-user-id" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			env := mapsClone(base)
@@ -105,14 +104,82 @@ func TestLoadProductionFailsClosed(t *testing.T) {
 	if !cfg.Environment.IsProduction() || strings.Join(cfg.HTTP.Origins, ",") != "https://agents.example.com" {
 		t.Fatalf("production config = %#v", cfg)
 	}
+	want := Auth{Issuer: "https://auth.aranlucas.workers.dev/api/auth", Audience: "https://agents.example.com"}
+	if cfg.Auth.Issuer != want.Issuer || cfg.Auth.Audience != want.Audience || len(cfg.Auth.LegacyUserIDs) != 0 {
+		t.Fatalf("production auth = %#v", cfg.Auth)
+	}
+	if got := cfg.Auth.JWKSURL(); got != "https://auth.aranlucas.workers.dev/api/auth/jwks" {
+		t.Fatalf("JWKS URL = %q", got)
+	}
+}
+
+func TestLoadAuthDefaultsOutsideProduction(t *testing.T) {
+	env := requiredEnv()
+	cfg, err := Load(func(key string) string { return env[key] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Auth.Issuer != "https://auth.aranlucas.workers.dev/api/auth" || cfg.Auth.Audience != "https://agents-gateway-development.up.railway.app" {
+		t.Fatalf("development auth = %#v", cfg.Auth)
+	}
+
+	env["AUTH_ISSUER"] = "https://auth.example.com/api/auth"
+	if _, err := Load(func(key string) string { return env[key] }); err == nil {
+		t.Fatal("accepted untrusted issuer")
+	}
+	delete(env, "AUTH_ISSUER")
+	env["AUTH_AUDIENCE"] = "https://agents.example.com"
+	cfg, err = Load(func(key string) string { return env[key] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Auth.Issuer != defaultAuthIssuer || cfg.Auth.Audience != "https://agents.example.com" || cfg.Auth.JWKSURL() != defaultAuthIssuer+"/jwks" {
+		t.Fatalf("auth overrides = %#v", cfg.Auth)
+	}
+}
+
+func TestLoadLegacyUserIDs(t *testing.T) {
+	env := requiredEnv()
+	env["LEGACY_USER_IDS_BY_SUB"] = " sub-a = user_2aaa , sub-b=user_2bbb "
+	cfg, err := Load(func(key string) string { return env[key] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !maps.Equal(cfg.Auth.LegacyUserIDs, map[string]string{"sub-a": "user_2aaa", "sub-b": "user_2bbb"}) {
+		t.Fatalf("legacy user IDs = %#v", cfg.Auth.LegacyUserIDs)
+	}
+
+	for name, raw := range map[string]string{
+		"anonymous thread":          "anon:thread-123=user_2aaa",
+		"missing separator":         "sub-a",
+		"missing subject":           "=user_2aaa",
+		"missing user ID":           "sub-a=",
+		"empty entry":               "sub-a=user_2aaa,",
+		"not a Clerk user ID":       "sub-a=sub-b",
+		"repeated subject":          "sub-a=user_2aaa,sub-a=user_2bbb",
+		"two subjects for one user": "sub-a=user_2aaa,sub-b=user_2aaa",
+		"oversized subject":         strings.Repeat("s", 257) + "=user_2aaa",
+	} {
+		t.Run(name, func(t *testing.T) {
+			env := requiredEnv()
+			env["LEGACY_USER_IDS_BY_SUB"] = raw
+			_, err := Load(func(key string) string { return env[key] })
+			if err == nil {
+				t.Fatal("Load() succeeded")
+			}
+			// Errors name the variable but never echo account identifiers.
+			if !strings.Contains(err.Error(), "LEGACY_USER_IDS_BY_SUB") || strings.Contains(err.Error(), "user_2") {
+				t.Fatalf("Load() error = %v", err)
+			}
+		})
+	}
 }
 
 func TestLoadProductionAcceptsWildcardOrigin(t *testing.T) {
 	env := requiredEnv()
 	env["APP_ENV"] = "production"
 	env["ALLOWED_ORIGINS"] = "*"
-	env["CLERK_JWKS_URL"] = "https://clerk.example.com/.well-known/jwks.json"
-	env["CLERK_ISSUER"] = "https://clerk.example.com"
+	env["AUTH_AUDIENCE"] = "https://agents.example.com"
 
 	cfg, err := Load(func(key string) string { return env[key] })
 	if err != nil {
@@ -143,8 +210,7 @@ func TestLoadAllowsLocalhostHTTPOriginInProduction(t *testing.T) {
 	env := requiredEnv()
 	env["APP_ENV"] = "production"
 	env["ALLOWED_ORIGINS"] = "http://localhost:3000"
-	env["CLERK_JWKS_URL"] = "https://clerk.example.com/.well-known/jwks.json"
-	env["CLERK_ISSUER"] = "https://clerk.example.com"
+	env["AUTH_AUDIENCE"] = "https://agents.example.com"
 
 	cfg, err := Load(func(key string) string { return env[key] })
 	if err != nil {

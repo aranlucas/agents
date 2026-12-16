@@ -11,11 +11,24 @@ cp .env.example .env
 make dev
 ~~~
 
-Startup needs `APP_ENV`, `GROQ_API_KEY`, and `OPENROUTER_API_KEY`. In development, Clerk defaults to the repository's test tenant; production also requires `CLERK_JWKS_URL`, `CLERK_ISSUER`, and `ALLOWED_ORIGINS`. `CLERK_SECRET_KEY` enables Kroger OAuth lookup for the grocery agent, and `TRVL_MCP_TOKEN` enables the travel agent's TRVL search tools. Everything else in [.env.example](.env.example) is optional.
+Startup needs `APP_ENV`, `GROQ_API_KEY`, and `OPENROUTER_API_KEY`; production also requires `AUTH_AUDIENCE` and `ALLOWED_ORIGINS`. `TRVL_MCP_TOKEN` enables the travel agent's TRVL search tools. Everything else in [.env.example](.env.example) is optional.
 
 Portless serves the gateway at `https://agents.localhost`; its first run may ask for `sudo`. Startup migrates `.data/agents.db` (override with `DATABASE_PATH`).
 
 `/live` reports process liveness. `/ready` (alias `/health`) checks the migrated database without calling model providers. `/travel/health` reports degraded while `TRVL_MCP_TOKEN` is missing or TRVL rejects it.
+
+## Sign-in
+
+The apps sign people in with the shared auth ([sidequest-labs/auth](https://github.com/sidequest-labs/auth), `https://auth.aranlucas.workers.dev`) and call the gateway with its access tokens. Every route except health, capabilities and public agents needs `Authorization: Bearer <token>`, where the token is a JWT the shared auth issued for this gateway's resource: the gateway checks its signature against the shared auth's JWKS, `iss` (`AUTH_ISSUER`, pinned to https://auth.aranlucas.workers.dev/api/auth), `aud` (`AUTH_AUDIENCE`), `exp`, and the `agents:access` scope. Rows belong to the token's `sub`, the shared-auth user ID. In development `AUTH_AUDIENCE` defaults to the development gateway, `https://agents-gateway-development.up.railway.app`.
+
+Grocery and wellness runs may also send `X-Kroger-Access-Token`: a shared-auth token for the shopping MCP (`KROGER_MCP_URL`, scope `mcp:tools`) issued to the same user. The gateway verifies it and the Kroger tools call the shopping MCP with it; Kroger's own tokens stay in the shared auth. Runs without it have no Kroger tools.
+
+Rows created before the move from Clerk are keyed by Clerk user IDs. `LEGACY_USER_IDS_BY_SUB` maps each such person's shared-auth `sub` to their Clerk user ID (`<sub>=user_...`, comma-separated) so they keep their data without rewriting any row.
+
+**Before cutover**, provision each returning person in Auth and independently confirm both immutable IDs. Do not match by email. Set the proposed LEGACY_USER_IDS_BY_SUB privately in your shell. Run `go run ./cmd/checkmapping /path/to/offline-snapshot.sqlite` on a consistent, isolated backup. It opens SQLite read-only, checks the identity columns for missing or unmapped users and conflicting destination rows, and reports counts without printing IDs. It cannot check membership in the remote Auth service. Correct every conflict before continuing. Repeat with `go run ./cmd/checkmapping --apply /private/new.env /path/to/offline-snapshot.sqlite` to create a new mode-0600 file. Copy its value to Railway before starting the new gateway. Keep it for as long as legacy data exists. Repeated validation never changes rows or overwrites a file. Shared subjects beginning with `user_` or `anon:` and the `anonymous` principal are reserved.
+
+GET /session requires a verified gateway bearer and returns only the shared subject. If the app includes a separate shopping grant, the gateway also checks that its subject matches. Public registration is closed. An operator in the Auth repo sets D1_ACCOUNT_ID, D1_DATABASE_ID and D1_API_TOKEN and runs `pnpm run create-user member@example.test "Member"` for each new member, sharing the generated password privately.
+
 
 ## Checks
 
