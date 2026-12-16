@@ -46,13 +46,10 @@
         "ALLOWED_ORIGINS": {
           "type": "preserve"
         },
-        "CLERK_ISSUER": {
+        "AUTH_AUDIENCE": {
           "type": "preserve"
         },
-        "CLERK_JWKS_URL": {
-          "type": "preserve"
-        },
-        "CLERK_SECRET_KEY": {
+        "LEGACY_USER_IDS_BY_SUB": {
           "type": "preserve"
         },
         "GROQ_API_KEY": {

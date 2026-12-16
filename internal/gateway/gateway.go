@@ -1,6 +1,7 @@
 // Command gateway is the single deployable Go ADK HTTP service: it mounts
-// every registered agent's AG-UI routes behind Clerk auth, and persists
-// sessions, pending client-tool calls, and artifacts in SQLite. See README.md.
+// every registered agent's AG-UI routes behind the shared auth's access
+// tokens, and persists sessions, pending client-tool calls, and artifacts in
+// SQLite. See README.md.
 package gateway
 
 import (
@@ -16,10 +17,10 @@ import (
 	"time"
 
 	"github.com/aranlucas/agents/internal/agentruntime"
+	"github.com/aranlucas/agents/internal/agents/grocery"
 	"github.com/aranlucas/agents/internal/agui"
 	"github.com/aranlucas/agents/internal/app"
 	"github.com/aranlucas/agents/internal/auth"
-	"github.com/aranlucas/agents/internal/clerk"
 	"github.com/aranlucas/agents/internal/common"
 	"github.com/aranlucas/agents/internal/config"
 	"github.com/aranlucas/agents/internal/observability"
@@ -32,9 +33,21 @@ import (
 
 const healthCheckTimeout = 3 * time.Second
 
-// clerkTokenCacheTTL bounds how long a user's Kroger token is reused before
-// the gateway asks Clerk again.
-const clerkTokenCacheTTL = time.Minute
+const (
+	// GatewayScope is the scope the shared auth grants for this gateway's
+	// resource; every access token must carry it.
+	GatewayScope = "agents:access"
+	// KrogerScope is the shopping MCP's access scope.
+	KrogerScope = "mcp:tools"
+	// krogerTokenHeader carries the caller's shopping MCP access token on
+	// agent runs, for the Kroger tools to call the MCP as that user.
+	krogerTokenHeader = "X-Kroger-Access-Token"
+)
+
+// ClaimsVerifier verifies an access token for another resource.
+type ClaimsVerifier interface {
+	Claims(context.Context, string) (auth.Claims, error)
+}
 
 type startupTimer struct {
 	enabled bool
@@ -69,16 +82,18 @@ type Dependencies struct {
 	Artifacts artifact.Service
 	Pending   agui.PendingTools
 	Verifier  auth.TokenVerifier
+	// KrogerTokens verifies the shopping MCP tokens callers attach to agent
+	// runs. Without it the gateway drops them and runs without Kroger tools.
+	KrogerTokens ClaimsVerifier
 	// Database gates /ready on the migrated schema.
 	Database common.HealthChecker
-	Clerk    clerk.Backend
 	Now      func() time.Time
 }
 
 // New composes the gateway's HTTP surface: per-agent AG-UI run, state, and
 // capability routes registered from every agentruntime.Entry in
-// deps.Registry, a root /health, Clerk auth (bypassed only for entries
-// marked Public), and the configured browser-origin policy. It mounts the
+// deps.Registry, a root /health, shared-auth access tokens (bypassed only for
+// entries marked Public), and the configured browser-origin policy. It mounts the
 // one prebuilt AG-UI handler per entry and a shared state handler. Binding
 // the agent at construction validates and reuses its ADK runner across runs.
 func New(cfg config.Config, deps Dependencies) (http.Handler, error) {
@@ -155,7 +170,7 @@ func New(cfg config.Config, deps Dependencies) (http.Handler, error) {
 	// before mux ever sees the request. Route unmatched paths straight to
 	// mux (its normal 404) and only push matched paths through the auth
 	// gate.
-	protected := auth.RequireIdentity(publicRoutes, withOAuthCredentials(deps.Clerk, mux), verifiers...)
+	protected := auth.RequireIdentity(publicRoutes, withKrogerToken(deps.KrogerTokens, mux), verifiers...)
 	routed := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, pattern := mux.Handler(r); pattern == "" {
 			mux.ServeHTTP(w, r)
@@ -166,38 +181,44 @@ func New(cfg config.Config, deps Dependencies) (http.Handler, error) {
 	return auth.CORS(cfg.HTTP.Origins, routed), nil
 }
 
-// withOAuthCredentials resolves provider access tokens inside the trusted
-// Railway process after Clerk authentication. Direct browser-to-AG-UI clients
-// therefore only carry their Clerk session JWT; third-party OAuth tokens never
-// pass through the browser or the Vercel app.
-func withOAuthCredentials(backend clerk.Backend, next http.Handler) http.Handler {
+// withKrogerToken admits the caller's shopping MCP token only on agent runs,
+// and only once the shared auth's signature, the shopping MCP audience, expiry
+// and scope check out and the token belongs to the signed-in user. Kroger
+// tokens themselves never reach the gateway: the shopping MCP gets them from
+// the shared auth. Every other request has the header removed.
+func withKrogerToken(verifier ClaimsVerifier, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		token := strings.TrimSpace(r.Header.Get(krogerTokenHeader))
+		if token == "" {
+			next.ServeHTTP(w, withoutKrogerToken(r))
+			return
+		}
 		identity, ok := auth.FromContext(r.Context())
-		if backend == nil || !ok || identity.Public || !startsAgentRun(r) {
-			next.ServeHTTP(w, r)
+		if verifier == nil || !ok || identity.Public || !startsAgentRun(r) {
+			next.ServeHTTP(w, withoutKrogerToken(r))
 			return
 		}
-
-		connections, err := backend.OAuthConnections(r.Context(), identity.UserID)
-		if err != nil {
-			log.Printf("resolve agent OAuth credentials: user=%s path=%s err=%v", identity.UserID, r.URL.Path, err)
-			writeGatewayJSONError(w, http.StatusServiceUnavailable, "oauth_credentials_unavailable")
+		claims, err := verifier.Claims(r.Context(), token)
+		if err != nil || claims.Subject != identity.Subject {
+			writeGatewayJSONError(w, http.StatusUnauthorized, "invalid_kroger_token")
 			return
 		}
-
-		clone := r.Clone(r.Context())
-		clone.Header = r.Header.Clone()
-		clone.Header.Del("X-Kroger-Access-Token")
-		if connections.KrogerToken != "" {
-			clone.Header.Set("X-Kroger-Access-Token", connections.KrogerToken)
-		}
-		next.ServeHTTP(w, clone)
+		next.ServeHTTP(w, r)
 	})
 }
 
+func withoutKrogerToken(r *http.Request) *http.Request {
+	if _, present := r.Header[http.CanonicalHeaderKey(krogerTokenHeader)]; !present {
+		return r
+	}
+	clone := r.Clone(r.Context())
+	clone.Header.Del(krogerTokenHeader)
+	return clone
+}
+
 // startsAgentRun reports whether r runs an agent that can call Kroger tools.
-// Only runs read the token; state, connect, and stop requests skip the Clerk
-// lookup, so they keep working when Clerk is slow or down.
+// Only runs read the token; state, connect, and stop requests skip its
+// verification.
 func startsAgentRun(r *http.Request) bool {
 	if r.Method != http.MethodPost {
 		return false
@@ -362,25 +383,27 @@ func Run(ctx context.Context) error {
 	}
 	startup.mark("agents")
 
-	var verifier auth.TokenVerifier
-	if cfg.ClerkJWKS != "" {
-		if verifier, err = auth.NewClerkVerifier(cfg.ClerkJWKS, cfg.ClerkIssuer, "", nil); err != nil {
-			return fmt.Errorf("configure Clerk verifier: %w", err)
-		}
+	keys, err := auth.NewKeySet(cfg.Auth.JWKSURL(), nil)
+	if err != nil {
+		return fmt.Errorf("configure shared-auth signing keys: %w", err)
 	}
-	var clerkBackend clerk.Backend
-	if cfg.ClerkSecret != "" {
-		sdkBackend, err := clerk.NewBackend(common.NewHTTPClient(15*time.Second, 1<<20).Client, "", cfg.ClerkSecret)
-		if err != nil {
-			return fmt.Errorf("configure Clerk backend: %w", err)
-		}
-		clerkBackend = clerk.NewCachedBackend(sdkBackend, clerkTokenCacheTTL, time.Now)
+	gatewayTokens, err := auth.NewVerifier(keys, auth.Requirements{Issuer: cfg.Auth.Issuer, Audience: cfg.Auth.Audience, Scope: GatewayScope})
+	if err != nil {
+		return fmt.Errorf("configure shared-auth verifier: %w", err)
+	}
+	krogerTokens, err := auth.NewVerifier(keys, auth.Requirements{
+		Issuer: cfg.Auth.Issuer, Audience: grocery.KrogerEndpoint(cfg.Integrations.KrogerMCPURL), Scope: KrogerScope,
+	})
+	if err != nil {
+		return fmt.Errorf("configure Kroger token verifier: %w", err)
 	}
 	handler, err := New(cfg, Dependencies{
 		Compaction: agentruntime.DefaultCompaction(),
-		Registry:   registry, Sessions: rt.Sessions, Artifacts: rt.Artifacts, Pending: rt.Pending, Verifier: verifier,
-		Database: rt.DB, Clerk: clerkBackend,
-		Now: time.Now,
+		Registry:   registry, Sessions: rt.Sessions, Artifacts: rt.Artifacts, Pending: rt.Pending,
+		Verifier:     auth.WithLegacyUserIDs(gatewayTokens, cfg.Auth.LegacyUserIDs),
+		KrogerTokens: krogerTokens,
+		Database:     rt.DB,
+		Now:          time.Now,
 	})
 	if err != nil {
 		return fmt.Errorf("build gateway: %w", err)

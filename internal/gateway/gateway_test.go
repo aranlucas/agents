@@ -18,7 +18,7 @@ import (
 	"github.com/aranlucas/agents/internal/agents/travel"
 	"github.com/aranlucas/agents/internal/agui"
 	"github.com/aranlucas/agents/internal/auth"
-	"github.com/aranlucas/agents/internal/clerk"
+	"github.com/aranlucas/agents/internal/auth/authtest"
 	"github.com/aranlucas/agents/internal/config"
 	"google.golang.org/adk/v2/agent"
 
@@ -42,7 +42,7 @@ func TestGatewayMountsEveryRegistryEntry(t *testing.T) {
 	sessions := session.InMemoryService()
 	for _, entry := range entries {
 		if _, err := sessions.Create(t.Context(), &session.CreateRequest{
-			AppName: entry.AppName, UserID: "clerk-user", SessionID: "contract-thread",
+			AppName: entry.AppName, UserID: "user-a", SessionID: "contract-thread",
 			State: map[string]any{"route_marker": entry.Route},
 		}); err != nil {
 			t.Fatal(err)
@@ -232,141 +232,197 @@ func TestRuntimeInfoAdvertisesConcreteAgents(t *testing.T) {
 type acceptingVerifier struct{}
 
 func (acceptingVerifier) Verify(context.Context, string) (auth.Identity, error) {
-	return auth.Identity{UserID: "clerk-user"}, nil
+	return auth.Identity{Subject: "user-a", UserID: "user-a"}, nil
 }
 
-type fakeClerkBackend struct {
-	connections clerk.ConnectionState
-	lookups     []string
-	err         error
+// TestGatewayAcceptsOnlySharedAuthTokensForItsAudience runs the production
+// verifier against an in-process JWKS with keys generated for the test.
+func TestGatewayAcceptsOnlySharedAuthTokensForItsAudience(t *testing.T) {
+	issuer := authtest.NewServer(t)
+	keys, err := auth.NewKeySet(issuer.JWKSURL(), issuer.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	verifier, err := auth.NewVerifier(keys, auth.Requirements{Issuer: authtest.Issuer, Audience: authtest.Audience, Scope: GatewayScope})
+	if err != nil {
+		t.Fatal(err)
+	}
+	built := newStubAgent(t, "travel_agent")
+	registry, err := agentruntime.NewRegistry(agentruntime.Entry{Route: "travel", AppName: built.Name(), Agent: built, Timeout: 5 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessions := session.InMemoryService()
+	// The legacy mapping keeps this user's Clerk-keyed thread reachable.
+	if _, err := sessions.Create(t.Context(), &session.CreateRequest{
+		AppName: built.Name(), UserID: "user_2legacy", SessionID: "legacy-thread", State: map[string]any{"route_marker": "legacy"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	handler, err := New(config.Config{}, Dependencies{
+		Registry: registry, Sessions: sessions, Now: time.Now,
+		Verifier: auth.WithLegacyUserIDs(verifier, map[string]string{"user-a": "user_2legacy"}),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	readState := func(token string) (int, string) {
+		request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/travel/agents/state", strings.NewReader(`{"threadId":"legacy-thread"}`))
+		if token != "" {
+			request.Header.Set("Authorization", "Bearer "+token)
+		}
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, request)
+		return recorder.Code, recorder.Body.String()
+	}
+	wrongAudience := authtest.Claims("user-a", time.Now())
+	wrongAudience["aud"] = "https://ai-meal-planner-mcp.test/mcp"
+	wrongAudience["scope"] = "mcp:tools " + GatewayScope
+	missingScope := authtest.Claims("user-a", time.Now())
+	missingScope["scope"] = "openid profile email offline_access"
+
+	for name, token := range map[string]string{
+		"signed out":     "",
+		"wrong audience": issuer.Sign(t, wrongAudience),
+		"missing scope":  issuer.Sign(t, missingScope),
+	} {
+		if code, body := readState(token); code != http.StatusUnauthorized {
+			t.Errorf("%s: status = %d %s", name, code, body)
+		}
+	}
+	code, body := readState(issuer.Token(t, "user-a"))
+	if code != http.StatusOK || !strings.Contains(body, `"threadExists":true`) || !strings.Contains(body, `"route_marker":"legacy"`) {
+		t.Fatalf("mapped user: status = %d %s", code, body)
+	}
+	// Another signed-in user is allowed in, but not into this user's thread.
+	code, body = readState(issuer.Token(t, "user-b"))
+	if code != http.StatusOK || !strings.Contains(body, `"threadExists":false`) || strings.Contains(body, "route_marker") {
+		t.Fatalf("other user: status = %d %s", code, body)
+	}
 }
 
-func (f *fakeClerkBackend) OAuthConnections(_ context.Context, userID string) (clerk.ConnectionState, error) {
-	f.lookups = append(f.lookups, userID)
-	return f.connections, f.err
+// fakeKrogerTokens stands in for the shopping-resource verifier: it maps each
+// valid token to the subject the shared auth issued it to.
+type fakeKrogerTokens struct {
+	subjects map[string]string
+	checked  []string
 }
 
-func TestOAuthCredentialsAreResolvedAfterClerkAuthentication(t *testing.T) {
-	for _, path := range []string{"/grocery/agui", "/agent/grocery/run", "/agent/grocery/suggest", "/wellness/agui", "/agent/wellness/run"} {
+func (f *fakeKrogerTokens) Claims(_ context.Context, token string) (auth.Claims, error) {
+	f.checked = append(f.checked, token)
+	subject, ok := f.subjects[token]
+	if !ok {
+		return auth.Claims{}, errors.New("invalid token")
+	}
+	return auth.Claims{Subject: subject, Scopes: []string{KrogerScope}}, nil
+}
+
+func newKrogerTokens() *fakeKrogerTokens {
+	return &fakeKrogerTokens{subjects: map[string]string{"kroger-user-a": "user-a", "kroger-user-b": "user-b"}}
+}
+
+func serveKroger(t *testing.T, tokens ClaimsVerifier, method, path, krogerToken string, next http.Handler) *httptest.ResponseRecorder {
+	t.Helper()
+	handler := auth.RequireIdentity(nil, withKrogerToken(tokens, next), acceptingVerifier{})
+	request := httptest.NewRequestWithContext(t.Context(), method, path, nil)
+	request.Header.Set("Authorization", "Bearer gateway-token")
+	if krogerToken != "" {
+		request.Header.Set(krogerTokenHeader, krogerToken)
+	}
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+	return recorder
+}
+
+func TestKrogerTokenReachesAgentRunsOnlyAfterVerification(t *testing.T) {
+	for _, path := range []string{"/grocery/agui", "/agent/grocery/run", "/agent/grocery/suggest", "/wellness/agui", "/agent/wellness/run", "/agent/wellness/suggest"} {
 		t.Run(path, func(t *testing.T) {
-			backend := &fakeClerkBackend{connections: clerk.ConnectionState{
-				KrogerToken: "kroger-secret",
-			}}
-			next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if got := r.Header.Get("X-Kroger-Access-Token"); got != "kroger-secret" {
+			tokens := newKrogerTokens()
+			recorder := serveKroger(t, tokens, http.MethodPost, path, "kroger-user-a", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if got := r.Header.Get(krogerTokenHeader); got != "kroger-user-a" {
 					t.Errorf("Kroger token = %q", got)
 				}
 				w.WriteHeader(http.StatusNoContent)
-			})
-			handler := auth.RequireIdentity(nil, withOAuthCredentials(backend, next), acceptingVerifier{})
-			request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, nil)
-			request.Header.Set("Authorization", "Bearer clerk-session")
-			recorder := httptest.NewRecorder()
-
-			handler.ServeHTTP(recorder, request)
-
+			}))
 			if recorder.Code != http.StatusNoContent {
 				t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
 			}
-			if !slices.Equal(backend.lookups, []string{"clerk-user"}) {
-				t.Fatalf("Clerk lookups=%v", backend.lookups)
+			if !slices.Equal(tokens.checked, []string{"kroger-user-a"}) {
+				t.Fatalf("checked=%v", tokens.checked)
 			}
 		})
 	}
 }
 
-func TestOAuthCredentialsSkipRoutesWithoutProviderTools(t *testing.T) {
-	for _, path := range []string{"/travel/agui", "/fitness/agui", "/agent/travel/run"} {
-		t.Run(path, func(t *testing.T) {
-			backend := &fakeClerkBackend{}
-			handler := auth.RequireIdentity(nil, withOAuthCredentials(backend, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				w.WriteHeader(http.StatusNoContent)
-			})), acceptingVerifier{})
-			request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, nil)
-			request.Header.Set("Authorization", "Bearer clerk-session")
-			recorder := httptest.NewRecorder()
-
-			handler.ServeHTTP(recorder, request)
-
-			if recorder.Code != http.StatusNoContent {
+func TestKrogerTokenIsRejectedUnlessIssuedToTheCaller(t *testing.T) {
+	for name, token := range map[string]string{
+		"another user's token": "kroger-user-b",
+		"invalid token":        "forged",
+	} {
+		t.Run(name, func(t *testing.T) {
+			recorder := serveKroger(t, newKrogerTokens(), http.MethodPost, "/grocery/agui", token, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+				t.Error("run started with a rejected Kroger token")
+			}))
+			if recorder.Code != http.StatusUnauthorized || recorder.Body.String() != "{\"error\":\"invalid_kroger_token\"}" {
 				t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
-			}
-			if len(backend.lookups) != 0 {
-				t.Fatalf("unexpected Clerk lookups=%v", backend.lookups)
 			}
 		})
 	}
 }
 
-// Only agent runs read the Kroger token, so a Clerk outage must not break
-// requests that read state, reconnect to, or stop a grocery or wellness run.
-func TestOAuthCredentialsAreFetchedOnlyForAgentRuns(t *testing.T) {
+// Only agent runs read the Kroger token. Other requests never see it, and a
+// verifier outage can't break state, reconnect, or stop requests.
+func TestKrogerTokenIsStrippedOutsideAgentRuns(t *testing.T) {
 	for _, request := range []struct{ method, path string }{
 		{http.MethodPost, "/grocery/agents/state"},
 		{http.MethodPost, "/wellness/agents/state"},
 		{http.MethodPost, "/agent/grocery/connect"},
 		{http.MethodPost, "/agent/wellness/stop/thread-1"},
+		{http.MethodPost, "/travel/agui"},
+		{http.MethodPost, "/agent/travel/run"},
 		{http.MethodGet, "/grocery/agui/capabilities"},
 		{http.MethodGet, "/wellness/health"},
 	} {
 		t.Run(request.method+" "+request.path, func(t *testing.T) {
-			backend := &fakeClerkBackend{err: errors.New("Clerk unavailable")}
-			handler := auth.RequireIdentity(nil, withOAuthCredentials(backend, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			tokens := newKrogerTokens()
+			recorder := serveKroger(t, tokens, request.method, request.path, "kroger-user-a", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if got := r.Header.Get(krogerTokenHeader); got != "" {
+					t.Errorf("Kroger token forwarded: %q", got)
+				}
 				w.WriteHeader(http.StatusNoContent)
-			})), acceptingVerifier{})
-			req := httptest.NewRequestWithContext(t.Context(), request.method, request.path, nil)
-			req.Header.Set("Authorization", "Bearer clerk-session")
-			recorder := httptest.NewRecorder()
-
-			handler.ServeHTTP(recorder, req)
-
+			}))
 			if recorder.Code != http.StatusNoContent {
 				t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
 			}
-			if len(backend.lookups) != 0 {
-				t.Fatalf("unexpected Clerk lookups=%v", backend.lookups)
+			if len(tokens.checked) != 0 {
+				t.Fatalf("unexpected verification of %v", tokens.checked)
 			}
 		})
 	}
 }
 
-func TestOAuthCredentialsStripUntrustedHeaderWhenDisconnected(t *testing.T) {
-	backend := &fakeClerkBackend{}
-	handler := auth.RequireIdentity(nil, withOAuthCredentials(backend, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if token := r.Header.Get("X-Kroger-Access-Token"); token != "" {
-			t.Errorf("untrusted Kroger token forwarded: %q", token)
+func TestKrogerTokenIsStrippedWithoutVerifier(t *testing.T) {
+	recorder := serveKroger(t, nil, http.MethodPost, "/grocery/agui", "kroger-user-a", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get(krogerTokenHeader); got != "" {
+			t.Errorf("unverified Kroger token forwarded: %q", got)
 		}
 		w.WriteHeader(http.StatusNoContent)
-	})), acceptingVerifier{})
-	request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/grocery/agui", nil)
-	request.Header.Set("Authorization", "Bearer clerk-session")
-	request.Header.Set("X-Kroger-Access-Token", "client-supplied")
-	recorder := httptest.NewRecorder()
-
-	handler.ServeHTTP(recorder, request)
-
+	}))
 	if recorder.Code != http.StatusNoContent {
 		t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
 	}
 }
 
-func TestOAuthCredentialLookupFailuresStopTheRequest(t *testing.T) {
-	backend := &fakeClerkBackend{err: errors.New("Clerk unavailable")}
-	nextCalled := false
-	handler := auth.RequireIdentity(nil, withOAuthCredentials(backend, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
-		nextCalled = true
-	})), acceptingVerifier{})
-	request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/grocery/agui", nil)
-	request.Header.Set("Authorization", "Bearer clerk-session")
-	recorder := httptest.NewRecorder()
-
-	handler.ServeHTTP(recorder, request)
-
-	if recorder.Code != http.StatusServiceUnavailable || recorder.Body.String() != "{\"error\":\"oauth_credentials_unavailable\"}" {
-		t.Fatalf("status=%d body=%s", recorder.Code, recorder.Body.String())
-	}
-	if nextCalled {
-		t.Fatal("request continued without resolved OAuth credentials")
+func TestAgentRunsWithoutKrogerTokenRunWithoutKroger(t *testing.T) {
+	tokens := newKrogerTokens()
+	recorder := serveKroger(t, tokens, http.MethodPost, "/grocery/agui", "", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get(krogerTokenHeader); got != "" {
+			t.Errorf("Kroger token = %q", got)
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	if recorder.Code != http.StatusNoContent || len(tokens.checked) != 0 {
+		t.Fatalf("status=%d checked=%v", recorder.Code, tokens.checked)
 	}
 }
 
@@ -380,7 +436,7 @@ func TestGatewayFitnessAGUIRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	sessions := session.InMemoryService()
-	if _, err := sessions.Create(t.Context(), &session.CreateRequest{AppName: fitness.AppName, UserID: "clerk-user", SessionID: "fitness-thread", State: fitness.StateDefaults()}); err != nil {
+	if _, err := sessions.Create(t.Context(), &session.CreateRequest{AppName: fitness.AppName, UserID: "user-a", SessionID: "fitness-thread", State: fitness.StateDefaults()}); err != nil {
 		t.Fatal(err)
 	}
 	handler, err := New(config.Config{HTTP: config.HTTP{}}, Dependencies{Registry: registry, Sessions: sessions, Verifier: acceptingVerifier{}, Now: time.Now})

@@ -40,12 +40,19 @@ func NewKroger(client *http.Client, endpoint string) *Kroger {
 	if client == nil {
 		client = &http.Client{Timeout: 30 * time.Second}
 	}
+	return &Kroger{client: client, endpoint: KrogerEndpoint(endpoint)}
+}
+
+// KrogerEndpoint is the shopping MCP URL the toolset calls. It is also the
+// resource, and so the token audience, the shared auth issues Kroger tokens
+// for: an origin-only URL gets the /mcp path the server serves.
+func KrogerEndpoint(endpoint string) string {
 	endpoint = strings.TrimRight(endpoint, "/")
 	if parsed, err := url.Parse(endpoint); err == nil && (parsed.Path == "" || parsed.Path == "/") {
 		parsed.Path = "/mcp"
 		endpoint = parsed.String()
 	}
-	return &Kroger{client: client, endpoint: endpoint}
+	return endpoint
 }
 
 func (*Kroger) Name() string { return "kroger_mcp" }

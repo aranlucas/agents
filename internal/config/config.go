@@ -18,8 +18,15 @@ const (
 	defaultDatabasePath = ".data/agents.db"
 	defaultKrogerMCPURL = "https://ai-meal-planner-mcp.aranlucas.workers.dev/mcp"
 	defaultTRVLMCPURL   = "https://trvl-production.up.railway.app/mcp"
-	developmentJWKS     = "https://logical-viper-33.clerk.accounts.dev/.well-known/jwks.json"
-	developmentIssuer   = "https://logical-viper-33.clerk.accounts.dev"
+	// defaultAuthIssuer is the shared auth (sidequest-labs/auth).
+	defaultAuthIssuer = "https://auth.aranlucas.workers.dev/api/auth"
+	// developmentAuthAudience is the development gateway's resource
+	// identifier in the shared auth. Production names its own.
+	developmentAuthAudience = "https://agents-gateway-development.up.railway.app"
+	// legacyUserIDPrefix starts every Clerk user ID. Requiring it keeps a
+	// legacy mapping from pointing at another shared-auth user's rows.
+	legacyUserIDPrefix = "user_"
+	maximumIdentifier  = 256
 )
 
 // Key describes one environment variable the service reads.
@@ -37,9 +44,9 @@ var Keys = []Key{
 	{Name: "PORT"},
 	{Name: "DATABASE_PATH"},
 	{Name: "ALLOWED_ORIGINS", Railway: true},
-	{Name: "CLERK_ISSUER", Railway: true},
-	{Name: "CLERK_JWKS_URL", Railway: true},
-	{Name: "CLERK_SECRET_KEY", Railway: true},
+	{Name: "AUTH_ISSUER"},
+	{Name: "AUTH_AUDIENCE", Railway: true},
+	{Name: "LEGACY_USER_IDS_BY_SUB", Railway: true},
 	{Name: "GROQ_API_KEY", Railway: true},
 	{Name: "MISTRAL_API_KEY", Railway: true},
 	{Name: "NVIDIA_NIM_API_KEY", Railway: true},
@@ -101,6 +108,21 @@ type Integrations struct {
 	TRVLMCPToken string
 }
 
+// Auth configures verification of the shared auth's access tokens.
+type Auth struct {
+	// Issuer is the shared auth's issuer, the exact iss of its tokens.
+	Issuer string
+	// Audience is this gateway's resource identifier in the shared auth.
+	// Clients request tokens for it, and it must appear in their aud.
+	Audience string
+	// LegacyUserIDs maps shared-auth subjects (sub) to the Clerk user IDs
+	// that keyed their rows before the move to the shared auth.
+	LegacyUserIDs map[string]string
+}
+
+// JWKSURL is where the shared auth publishes its signing keys.
+func (a Auth) JWKSURL() string { return a.Issuer + "/jwks" }
+
 // Environment identifies the runtime safety profile. It is intentionally
 // explicit: silently treating an unlabelled Railway deployment as local
 // development would re-enable wildcard-origin defaults.
@@ -119,9 +141,7 @@ func (e Environment) IsProduction() bool { return e == EnvironmentProduction }
 type Config struct {
 	Environment  Environment
 	DatabasePath string
-	ClerkJWKS    string
-	ClerkIssuer  string
-	ClerkSecret  string
+	Auth         Auth
 	Stream       StreamSmoothing
 	HTTP         HTTP
 	Providers    map[string]Provider
@@ -155,7 +175,7 @@ func Load(getenv func(string) string) (Config, error) {
 	if cfg.HTTP.Origins, err = loadOrigins(env(getenv, "ALLOWED_ORIGINS"), cfg.Environment); err != nil {
 		return Config{}, err
 	}
-	if cfg.ClerkJWKS, cfg.ClerkIssuer, err = loadClerk(getenv, cfg.Environment); err != nil {
+	if cfg.Auth, err = loadAuth(getenv, cfg.Environment); err != nil {
 		return Config{}, err
 	}
 	return cfg, nil
@@ -191,7 +211,6 @@ func loadCommon(getenv func(string) string, defaultPort string) (Config, error) 
 	return Config{
 		Environment:  environment,
 		DatabasePath: databasePath,
-		ClerkSecret:  env(getenv, "CLERK_SECRET_KEY"),
 		HTTP:         HTTP{Port: port},
 		Stream:       loadStreamSmoothing(getenv),
 		Providers:    LoadProviders(getenv),
@@ -292,26 +311,61 @@ func onRailway(getenv func(string) string) bool {
 	return false
 }
 
-func loadClerk(getenv func(string) string, environment Environment) (string, string, error) {
-	jwks := env(getenv, "CLERK_JWKS_URL")
-	issuer := env(getenv, "CLERK_ISSUER")
-	if !environment.IsProduction() {
-		jwks = envDefault(getenv, "CLERK_JWKS_URL", developmentJWKS)
-		issuer = envDefault(getenv, "CLERK_ISSUER", developmentIssuer)
+// loadAuth fails closed: production must name the gateway's audience, since a
+// default would accept tokens minted for another deployment.
+func loadAuth(getenv func(string) string, environment Environment) (Auth, error) {
+	result := Auth{
+		Issuer:   envDefault(getenv, "AUTH_ISSUER", defaultAuthIssuer),
+		Audience: env(getenv, "AUTH_AUDIENCE"),
 	}
-	if jwks == "" {
-		return "", "", errors.New("CLERK_JWKS_URL is required in production")
+	if result.Audience == "" {
+		if environment.IsProduction() {
+			return Auth{}, errors.New("AUTH_AUDIENCE is required in production: set it to this gateway's resource identifier in the shared auth")
+		}
+		result.Audience = developmentAuthAudience
 	}
-	if issuer == "" {
-		return "", "", errors.New("CLERK_ISSUER is required in production")
+	if err := validateHTTPSURL("AUTH_ISSUER", result.Issuer); err != nil {
+		return Auth{}, err
 	}
-	if err := validateHTTPSURL("CLERK_JWKS_URL", jwks); err != nil {
-		return "", "", err
+	if strings.HasSuffix(result.Issuer, "/") {
+		return Auth{}, errors.New("AUTH_ISSUER must not end with a slash")
 	}
-	if err := validateHTTPSURL("CLERK_ISSUER", issuer); err != nil {
-		return "", "", err
+	if err := validateHTTPSURL("AUTH_AUDIENCE", result.Audience); err != nil {
+		return Auth{}, err
 	}
-	return jwks, issuer, nil
+	legacy, err := loadLegacyUserIDs(env(getenv, "LEGACY_USER_IDS_BY_SUB"))
+	if err != nil {
+		return Auth{}, err
+	}
+	result.LegacyUserIDs = legacy
+	return result, nil
+}
+
+// loadLegacyUserIDs parses comma-separated <sub>=<Clerk user ID> pairs. Errors
+// name the entry by position and never echo account identifiers.
+func loadLegacyUserIDs(raw string) (map[string]string, error) {
+	if raw == "" {
+		return nil, nil
+	}
+	bySubject := make(map[string]string)
+	owners := make(map[string]bool)
+	for index, entry := range strings.Split(raw, ",") {
+		subject, userID, found := strings.Cut(entry, "=")
+		subject, userID = strings.TrimSpace(subject), strings.TrimSpace(userID)
+		switch {
+		case !found || subject == "" || userID == "" || len(subject) > maximumIdentifier || len(userID) > maximumIdentifier:
+			return nil, fmt.Errorf("LEGACY_USER_IDS_BY_SUB entry %d must be <sub>=<Clerk user ID>", index+1)
+		case !strings.HasPrefix(userID, legacyUserIDPrefix):
+			return nil, fmt.Errorf("LEGACY_USER_IDS_BY_SUB entry %d must map to a Clerk user ID (%s...)", index+1, legacyUserIDPrefix)
+		case bySubject[subject] != "":
+			return nil, fmt.Errorf("LEGACY_USER_IDS_BY_SUB entry %d repeats a subject", index+1)
+		case owners[userID]:
+			return nil, fmt.Errorf("LEGACY_USER_IDS_BY_SUB entry %d maps a second subject to the same Clerk user ID", index+1)
+		}
+		bySubject[subject] = userID
+		owners[userID] = true
+	}
+	return bySubject, nil
 }
 
 func validateHTTPSURL(name, raw string) error {

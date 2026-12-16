@@ -2,21 +2,15 @@ package auth
 
 import (
 	"context"
-	"crypto/rand"
-	"crypto/rsa"
-	"encoding/base64"
-	json "encoding/json/v2"
 	"errors"
-	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/golang-jwt/jwt/v5"
+	"github.com/aranlucas/agents/internal/auth/authtest"
 )
 
 func TestPublicRouteUsesAnonymousIdentity(t *testing.T) {
@@ -52,11 +46,11 @@ func TestPublicRoutePrefixUsesAnonymousIdentity(t *testing.T) {
 
 func TestPublicRouteUsesVerifiedIdentityWhenBearerTokenIsPresent(t *testing.T) {
 	verifier := tokenVerifierFunc(func(context.Context, string) (Identity, error) {
-		return Identity{UserID: "clerk-user"}, nil
+		return Identity{Subject: "user-a", UserID: "user-a"}, nil
 	})
 	handler := RequireIdentity(map[string]bool{"/resume/agui": true}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		identity, ok := FromContext(r.Context())
-		if !ok || identity.Public || identity.UserID != "clerk-user" {
+		if !ok || identity.Public || identity.UserID != "user-a" {
 			t.Fatalf("identity = %#v, %v", identity, ok)
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -72,23 +66,23 @@ func TestPublicRouteUsesVerifiedIdentityWhenBearerTokenIsPresent(t *testing.T) {
 
 func TestProtectedRouteAcceptsFirstSuccessfulVerifier(t *testing.T) {
 	first := tokenVerifierFunc(func(context.Context, string) (Identity, error) {
-		return Identity{}, errors.New("not a Clerk token")
+		return Identity{}, errors.New("not a gateway token")
 	})
 	second := tokenVerifierFunc(func(_ context.Context, token string) (Identity, error) {
-		if token != "mcp-token" {
-			return Identity{}, errors.New("not an MCP token")
+		if token != "second-token" {
+			return Identity{}, errors.New("not a second-verifier token")
 		}
-		return Identity{UserID: "kroger:user"}, nil
+		return Identity{Subject: "user-b", UserID: "user-b"}, nil
 	})
 	handler := RequireIdentity(nil, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		identity, ok := FromContext(r.Context())
-		if !ok || identity.UserID != "kroger:user" {
+		if !ok || identity.UserID != "user-b" {
 			t.Fatalf("identity = %#v, %v", identity, ok)
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}), first, second)
 	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/agent/grocery/run", nil)
-	request.Header.Set("Authorization", "Bearer mcp-token")
+	request.Header.Set("Authorization", "Bearer second-token")
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusNoContent {
@@ -102,91 +96,59 @@ func (f tokenVerifierFunc) Verify(ctx context.Context, token string) (Identity, 
 	return f(ctx, token)
 }
 
-func TestVerifiedSubjectOverridesSpoofedHeaderAndCachesJWKS(t *testing.T) {
-	privateKey, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var requests atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		requests.Add(1)
-		w.Header().Set("Cache-Control", "public, max-age=300")
-		_ = json.MarshalWrite(w, jwksDocument("key-1", &privateKey.PublicKey))
-	}))
-	defer server.Close()
-	verifier, err := NewClerkVerifier(server.URL, "https://clerk.example", "", server.Client())
-	if err != nil {
-		t.Fatal(err)
-	}
-	token := signedToken(t, privateKey, "key-1", "clerk-user", "https://clerk.example", time.Now().Add(time.Hour))
+func TestProtectedRouteRejectsSignedOutAndInvalidTokens(t *testing.T) {
+	server := authtest.NewServer(t)
+	verifier := newTestVerifier(t, server)
+	wrongAudience := authtest.Claims("user-a", time.Now())
+	wrongAudience["aud"] = "https://another-resource.test"
 	handler := RequireIdentity(nil, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		identity, _ := FromContext(r.Context())
-		if identity.UserID != "clerk-user" || r.Header.Get("x-clerk-user-id") != "clerk-user" {
-			t.Fatalf("identity/header = %#v/%q", identity, r.Header.Get("x-clerk-user-id"))
+		identity, ok := FromContext(r.Context())
+		if !ok || identity.Public || identity.Subject != "user-a" || identity.UserID != "user-a" {
+			t.Errorf("identity = %#v, %v", identity, ok)
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}), verifier)
-	for range 2 {
-		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/travel/agui", nil)
-		req.Header.Set("Authorization", "Bearer "+token)
-		req.Header.Set("x-clerk-user-id", "attacker")
-		recorder := httptest.NewRecorder()
-		handler.ServeHTTP(recorder, req)
-		if recorder.Code != http.StatusNoContent {
-			t.Fatalf("status = %d", recorder.Code)
-		}
-	}
-	if requests.Load() != 1 {
-		t.Fatalf("JWKS requests = %d", requests.Load())
-	}
-}
 
-func TestVerifierRejectsExpiredWrongIssuerAndUnknownAlgorithm(t *testing.T) {
-	privateKey, _ := rsa.GenerateKey(rand.Reader, 2048)
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.MarshalWrite(w, jwksDocument("key", &privateKey.PublicKey))
-	}))
-	defer server.Close()
-	verifier, err := NewClerkVerifier(server.URL, "issuer", "", server.Client())
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, token := range []string{
-		signedToken(t, privateKey, "key", "user", "issuer", time.Now().Add(-time.Minute)),
-		signedToken(t, privateKey, "key", "user", "wrong", time.Now().Add(time.Hour)),
-		unsignedToken(t),
+	for name, authorization := range map[string]string{
+		"signed out":     "",
+		"basic scheme":   "Basic dXNlcjpwYXNz",
+		"empty bearer":   "Bearer ",
+		"malformed":      "Bearer not-a-jwt",
+		"wrong audience": "Bearer " + server.Sign(t, wrongAudience),
 	} {
-		if _, err := verifier.Verify(t.Context(), token); err == nil {
-			t.Fatal("invalid token accepted")
-		}
+		t.Run(name, func(t *testing.T) {
+			request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/travel/agui", nil)
+			if authorization != "" {
+				request.Header.Set("Authorization", authorization)
+			}
+			recorder := httptest.NewRecorder()
+			handler.ServeHTTP(recorder, request)
+			if recorder.Code != http.StatusUnauthorized || recorder.Body.String() != "{\"detail\":\"Unauthorized\"}" {
+				t.Fatalf("response = %d %s", recorder.Code, recorder.Body.String())
+			}
+		})
+	}
+
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/travel/agui", nil)
+	request.Header.Set("Authorization", "Bearer "+server.Token(t, "user-a"))
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusNoContent {
+		t.Fatalf("signed-in status = %d %s", recorder.Code, recorder.Body.String())
 	}
 }
 
-func TestUnknownKeyIDCannotAmplifyJWKSRequests(t *testing.T) {
-	privateKey, _ := rsa.GenerateKey(rand.Reader, 2048)
-	var requests atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		requests.Add(1)
-		w.Header().Set("Cache-Control", "max-age=300")
-		_ = json.MarshalWrite(w, jwksDocument("known", &privateKey.PublicKey))
+func TestProtectedRouteFailsClosedWithoutVerifier(t *testing.T) {
+	server := authtest.NewServer(t)
+	handler := RequireIdentity(nil, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Error("request reached a protected handler without a verifier")
 	}))
-	defer server.Close()
-	verifier, err := NewClerkVerifier(server.URL, "issuer", "", server.Client())
-	if err != nil {
-		t.Fatal(err)
-	}
-	known := signedToken(t, privateKey, "known", "user", "issuer", time.Now().Add(time.Hour))
-	if _, err := verifier.Verify(t.Context(), known); err != nil {
-		t.Fatal(err)
-	}
-	unknown := signedToken(t, privateKey, "attacker-controlled", "user", "issuer", time.Now().Add(time.Hour))
-	for range 2 {
-		if _, err := verifier.Verify(t.Context(), unknown); err == nil {
-			t.Fatal("unknown key accepted")
-		}
-	}
-	if requests.Load() != 1 {
-		t.Fatalf("JWKS requests = %d", requests.Load())
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/travel/agui", nil)
+	request.Header.Set("Authorization", "Bearer "+server.Token(t, "user-a"))
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d", recorder.Code)
 	}
 }
 
@@ -200,7 +162,7 @@ func TestCORSAllowsOnlyConfiguredOrigin(t *testing.T) {
 	if recorder.Code != http.StatusNoContent || recorder.Header().Get("Access-Control-Allow-Origin") != "https://app.example" || recorder.Header().Get("Access-Control-Allow-Credentials") != "true" {
 		t.Fatalf("allowed response = %d %#v", recorder.Code, recorder.Header())
 	}
-	if got := recorder.Header().Get("Access-Control-Allow-Headers"); got != "Authorization, Baggage, Content-Type, Sentry-Trace, X-Clerk-User-Id" {
+	if got := recorder.Header().Get("Access-Control-Allow-Headers"); got != "Authorization, Baggage, Content-Type, Sentry-Trace, X-Kroger-Access-Token" {
 		t.Fatalf("allowed headers = %q", got)
 	}
 	methods := strings.Split(recorder.Header().Get("Access-Control-Allow-Methods"), ",")
@@ -236,31 +198,4 @@ func TestCORSWildcardReflectsAnyOriginForCredentialedRequests(t *testing.T) {
 			t.Fatalf("%s allow credentials = %q", method, got)
 		}
 	}
-}
-
-func jwksDocument(kid string, key *rsa.PublicKey) map[string]any {
-	exponent := big.NewInt(int64(key.E)).Bytes()
-	return map[string]any{"keys": []any{map[string]any{"kty": "RSA", "kid": kid, "use": "sig", "alg": "RS256", "n": base64.RawURLEncoding.EncodeToString(key.N.Bytes()), "e": base64.RawURLEncoding.EncodeToString(exponent)}}}
-}
-
-func signedToken(t *testing.T, key *rsa.PrivateKey, kid, subject, issuer string, expires time.Time) string {
-	t.Helper()
-	token := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{"sub": subject, "iss": issuer, "exp": expires.Unix()})
-	token.Header["kid"] = kid
-	signed, err := token.SignedString(key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return signed
-}
-
-func unsignedToken(t *testing.T) string {
-	t.Helper()
-	token := jwt.NewWithClaims(jwt.SigningMethodNone, jwt.MapClaims{"sub": "user", "exp": time.Now().Add(time.Hour).Unix()})
-	token.Header["kid"] = "key"
-	signed, err := token.SignedString(jwt.UnsafeAllowNoneSignatureType)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return signed
 }

@@ -66,11 +66,7 @@ func isPublicRoute(publicRoutes map[string]bool, path string) bool {
 }
 
 func withIdentity(r *http.Request, identity Identity) *http.Request {
-	clone := r.Clone(context.WithValue(r.Context(), identityContextKey{}, identity))
-	clone.Header = r.Header.Clone()
-	clone.Header.Del("x-clerk-user-id")
-	clone.Header.Set("x-clerk-user-id", identity.UserID)
-	return clone
+	return r.WithContext(context.WithValue(r.Context(), identityContextKey{}, identity))
 }
 
 func bearerToken(header string) (string, bool) {
@@ -109,7 +105,7 @@ func CORS(origins []string, next http.Handler) http.Handler {
 			w.Header().Set("Access-Control-Allow-Origin", origin)
 			w.Header().Set("Access-Control-Allow-Credentials", "true")
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Baggage, Content-Type, Sentry-Trace, X-Clerk-User-Id")
+			w.Header().Set("Access-Control-Allow-Headers", "Authorization, Baggage, Content-Type, Sentry-Trace, X-Kroger-Access-Token")
 			w.Header().Set("Access-Control-Max-Age", "600")
 		}
 		if r.Method == http.MethodOptions {

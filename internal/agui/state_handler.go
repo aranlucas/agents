@@ -23,7 +23,7 @@ const maximumStateRequestBytes = 64 << 10
 // mirroring ag_ui_adk's AgentStateRequest (see
 // ag_ui_adk/endpoint.py::AgentStateRequest). appName/userId are
 // intentionally not accepted: this gateway always derives identity from the
-// verified Clerk subject (or the public anonymous-per-thread identity),
+// verified identity (or the public anonymous-per-thread identity),
 // never from client-supplied body fields.
 type stateRequest struct {
 	ThreadID string `json:"threadId"`

@@ -17,7 +17,7 @@ Use maintained libraries for general-purpose code, preferring existing dependenc
 
 - HTTP routing and clients: `net/http`.
 - JSON: `encoding/json/v2` and `encoding/json/jsontext`.
-- Clerk JWT verification: `github.com/clerk/clerk-sdk-go/v2/jwt`.
+- Shared-auth access-token verification: `github.com/go-jose/go-jose/v4` (`internal/auth`).
 
 ## Tests
 

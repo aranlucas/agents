@@ -27,11 +27,11 @@ func Railway() railway.Project {
 		"env": map[string]any{
 			"APP_ENV": railway.Preserve(),
 
-			// Browser origins and Clerk-issued JWT verification.
-			"ALLOWED_ORIGINS":  railway.Preserve(),
-			"CLERK_ISSUER":     railway.Preserve(),
-			"CLERK_JWKS_URL":   railway.Preserve(),
-			"CLERK_SECRET_KEY": railway.Preserve(),
+			// Browser origins and shared-auth access tokens. The audience is
+			// per environment; legacy user IDs keep pre-migration rows reachable.
+			"ALLOWED_ORIGINS":        railway.Preserve(),
+			"AUTH_AUDIENCE":          railway.Preserve(),
+			"LEGACY_USER_IDS_BY_SUB": railway.Preserve(),
 
 			// Model providers.
 			"GROQ_API_KEY":       railway.Preserve(),

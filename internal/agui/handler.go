@@ -516,8 +516,8 @@ func firstUserMessage(input *types.RunAgentInput) string {
 	return ""
 }
 
-// effectiveUserID returns the session-key user ID. The verified Clerk
-// subject is used when present; a public (e.g. /resume) request never trusts
+// effectiveUserID returns the session-key user ID. The verified identity's
+// user ID is used when present; a public (e.g. /resume) request never trusts
 // a client-supplied identity and instead derives a stable per-thread
 // anonymous ID so unrelated public callers never collide on the same session row.
 func effectiveUserID(identity auth.Identity, threadID string) string {
