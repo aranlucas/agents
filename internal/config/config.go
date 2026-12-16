@@ -47,6 +47,7 @@ var Keys = []Key{
 	{Name: "BRAVE_API_KEY", Railway: true},
 	{Name: "KROGER_MCP_URL"},
 	{Name: "TRVL_MCP_URL"},
+	{Name: "TRVL_MCP_TOKEN", Railway: true},
 	{Name: "SENTRY_DSN", Railway: true},
 	{Name: "AGUI_STREAM_SMOOTHING"},
 	{Name: "AGUI_STREAM_CHUNKING"},
@@ -95,6 +96,9 @@ type Integrations struct {
 	BraveAPIKey  string
 	KrogerMCPURL string
 	TRVLMCPURL   string
+	// TRVLMCPToken is the bearer token TRVL's HTTP MCP server requires. Without
+	// it the travel agent runs without TRVL tools.
+	TRVLMCPToken string
 }
 
 // Environment identifies the runtime safety profile. It is intentionally
@@ -212,6 +216,7 @@ func loadIntegrations(getenv func(string) string) (Integrations, error) {
 		BraveAPIKey:  env(getenv, "BRAVE_API_KEY"),
 		KrogerMCPURL: envDefault(getenv, "KROGER_MCP_URL", defaultKrogerMCPURL),
 		TRVLMCPURL:   envDefault(getenv, "TRVL_MCP_URL", defaultTRVLMCPURL),
+		TRVLMCPToken: env(getenv, "TRVL_MCP_TOKEN"),
 	}
 	for name, raw := range map[string]string{"KROGER_MCP_URL": result.KrogerMCPURL, "TRVL_MCP_URL": result.TRVLMCPURL} {
 		if err := validateHTTPSURL(name, raw); err != nil {

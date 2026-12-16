@@ -4,6 +4,7 @@
 package bootstrap
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/aranlucas/agents/internal/agentruntime"
@@ -15,6 +16,8 @@ import (
 type Binding struct {
 	Agent         agent.Agent
 	StateDefaults func() map[string]any
+	// Health, when set, backs the agent's /<route>/health check.
+	Health func(context.Context) error
 }
 
 // Specialists is the compile-time inventory of authored agents. Adding an
@@ -57,7 +60,7 @@ func (s Specialists) Registry() (*agentruntime.Registry, error) {
 		}
 		entries = append(entries, agentruntime.Entry{
 			Route: spec.Route, AppName: spec.AppName, Agent: binding.Agent,
-			StateDefaults: binding.StateDefaults, Timeout: spec.Timeout,
+			StateDefaults: binding.StateDefaults, Timeout: spec.Timeout, Health: binding.Health,
 		})
 	}
 	return agentruntime.NewRegistry(entries...)

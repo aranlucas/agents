@@ -40,7 +40,8 @@ func Railway() railway.Project {
 			"OPENROUTER_API_KEY": railway.Preserve(),
 
 			// Agent-specific credentials.
-			"BRAVE_API_KEY": railway.Preserve(),
+			"BRAVE_API_KEY":  railway.Preserve(),
+			"TRVL_MCP_TOKEN": railway.Preserve(),
 
 			// Observability. SENTRY_DSN is unset today; listing it keeps the gateway
 			// from planning a delete once it is set in the dashboard.

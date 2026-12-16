@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"log"
 	"time"
 
 	"github.com/aranlucas/agents/internal/agents/fitness"
@@ -43,7 +44,10 @@ func BuildSpecialists(ctx context.Context, rt *Runtime, toolsets ...tool.Toolset
 	availableProviders := providerpolicy.FallbackProviders(cfg.Providers)
 	webLoader := common.NewWebLoader(common.NewHTTPClient(20*time.Second, 4<<20), 100_000)
 	krogerClient := grocery.NewKroger(common.NewHTTPClient(30*time.Second, 8<<20).Client, integrations.KrogerMCPURL)
-	trvl := travel.NewTRVL(integrations.TRVLMCPURL, common.NewHTTPClient(20*time.Second, 8<<20).Client)
+	if integrations.TRVLMCPToken == "" {
+		log.Printf("TRVL_MCP_TOKEN is not set; the travel agent runs without TRVL tools")
+	}
+	trvl := travel.NewTRVL(integrations.TRVLMCPURL, integrations.TRVLMCPToken, common.NewHTTPClient(20*time.Second, 8<<20).Client)
 	complete := false
 	defer func() {
 		if !complete {
@@ -118,7 +122,7 @@ func BuildSpecialists(ctx context.Context, rt *Runtime, toolsets ...tool.Toolset
 		return nil, fmt.Errorf("build wellness agent: %w", err)
 	}
 	result.Specialists = bootstrap.Specialists{
-		Travel:   bootstrap.Binding{Agent: travelAgent, StateDefaults: travel.StateDefaults},
+		Travel:   bootstrap.Binding{Agent: travelAgent, StateDefaults: travel.StateDefaults, Health: trvl.Health},
 		Grocery:  bootstrap.Binding{Agent: groceryAgent, StateDefaults: grocery.StateDefaults},
 		Fitness:  bootstrap.Binding{Agent: fitnessAgent, StateDefaults: fitness.StateDefaults},
 		Wellness: bootstrap.Binding{Agent: wellnessAgent, StateDefaults: wellness.StateDefaults},

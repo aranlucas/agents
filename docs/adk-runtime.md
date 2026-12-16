@@ -8,6 +8,6 @@ To evaluate recall after changing models or compaction, run `make recall`. It us
 
 ## MCP ownership and privacy
 
-Kroger connections belong to one execution scope and close when it finishes, fails, or is canceled. Keep runs and tokens isolated. Travel instead shares a connection and discovery cache until gateway shutdown or evaluation cleanup; discovery waits must honor caller cancellation. Closed toolsets must not reconnect or return cached tools.
+Kroger connections belong to one execution scope and close when it finishes, fails, or is canceled. Keep runs and tokens isolated. Travel instead shares a connection and discovery cache until gateway shutdown or evaluation cleanup; discovery waits must honor caller cancellation. Closed toolsets must not reconnect or return cached tools. Travel sends `TRVL_MCP_TOKEN` as a bearer token; when it is missing or TRVL rejects it, runs continue without TRVL tools and the travel health check reports the failure.
 
 Tool-call metadata carries invocation identity and the active OpenTelemetry or Sentry `traceparent`. Keep credentials, user IDs, prompts, and session state out of metadata and logs of connection-cache keys.
