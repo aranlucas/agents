@@ -32,6 +32,10 @@ import (
 
 const healthCheckTimeout = 3 * time.Second
 
+// clerkTokenCacheTTL bounds how long a user's Kroger token is reused before
+// the gateway asks Clerk again.
+const clerkTokenCacheTTL = time.Minute
+
 type startupTimer struct {
 	enabled bool
 	start   time.Time
@@ -169,7 +173,7 @@ func New(cfg config.Config, deps Dependencies) (http.Handler, error) {
 func withOAuthCredentials(backend clerk.Backend, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		identity, ok := auth.FromContext(r.Context())
-		if backend == nil || !ok || identity.Public || !routeNeedsOAuth(r.URL.Path) {
+		if backend == nil || !ok || identity.Public || !startsAgentRun(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -191,11 +195,21 @@ func withOAuthCredentials(backend clerk.Backend, next http.Handler) http.Handler
 	})
 }
 
-func routeNeedsOAuth(path string) bool {
-	return strings.HasPrefix(path, "/grocery/") ||
-		strings.HasPrefix(path, "/wellness/") ||
-		strings.HasPrefix(path, "/agent/grocery/") ||
-		strings.HasPrefix(path, "/agent/wellness/")
+// startsAgentRun reports whether r runs an agent that can call Kroger tools.
+// Only runs read the token; state, connect, and stop requests skip the Clerk
+// lookup, so they keep working when Clerk is slow or down.
+func startsAgentRun(r *http.Request) bool {
+	if r.Method != http.MethodPost {
+		return false
+	}
+	switch r.URL.Path {
+	case "/grocery/agui", "/wellness/agui",
+		"/agent/grocery/run", "/agent/wellness/run",
+		"/agent/grocery/suggest", "/agent/wellness/suggest":
+		return true
+	default:
+		return false
+	}
 }
 
 type agentHealthResponse struct {
@@ -356,9 +370,11 @@ func Run(ctx context.Context) error {
 	}
 	var clerkBackend clerk.Backend
 	if cfg.ClerkSecret != "" {
-		if clerkBackend, err = clerk.NewBackend(common.NewHTTPClient(15*time.Second, 1<<20).Client, "", cfg.ClerkSecret); err != nil {
+		sdkBackend, err := clerk.NewBackend(common.NewHTTPClient(15*time.Second, 1<<20).Client, "", cfg.ClerkSecret)
+		if err != nil {
 			return fmt.Errorf("configure Clerk backend: %w", err)
 		}
+		clerkBackend = clerk.NewCachedBackend(sdkBackend, clerkTokenCacheTTL, time.Now)
 	}
 	handler, err := New(cfg, Dependencies{
 		Compaction: agentruntime.DefaultCompaction(),
