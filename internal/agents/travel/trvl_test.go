@@ -12,12 +12,13 @@ import (
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"golang.org/x/oauth2"
 	"google.golang.org/adk/v2/session"
 	"google.golang.org/genai"
 )
 
 func TestTRVLRejectsNonTLSRemoteEndpoint(t *testing.T) {
-	_, err := NewTRVL("http://example.com/mcp", "token", nil).Tools(testReadonlyContext{Context: t.Context()})
+	_, err := NewTRVL("http://example.com/mcp", oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "token"}), nil).Tools(testReadonlyContext{Context: t.Context()})
 	if err == nil {
 		t.Fatal("non-TLS remote endpoint accepted")
 	}
@@ -32,7 +33,7 @@ func TestTRVLDiscoveryWaitHonorsCancellationAndClose(t *testing.T) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 	}))
 	defer server.Close()
-	set := NewTRVL(server.URL, "token", server.Client())
+	set := NewTRVL(server.URL, oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "token"}), server.Client())
 	defer func() { _ = set.Close() }()
 	owner, cancelOwner := context.WithCancel(t.Context())
 	defer cancelOwner()
@@ -101,9 +102,51 @@ func trvlFixture(t *testing.T, reject bool) (*httptest.Server, func() []string) 
 	}
 }
 
-func TestTRVLSendsTokenAsBearerHeader(t *testing.T) {
+// issuerFixture answers the client-credentials grant as the shared auth does.
+func issuerFixture(t *testing.T, secret, resource string) *httptest.Server {
+	t.Helper()
+	issuer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id, given, _ := r.BasicAuth()
+		w.Header().Set("Content-Type", "application/json")
+		if id != "travel-agent" || given != secret {
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = w.Write([]byte(`{"error":"invalid_client"}`))
+			return
+		}
+		if r.URL.Path != "/oauth2/token" || r.FormValue("grant_type") != "client_credentials" ||
+			r.FormValue("resource") != resource || r.FormValue("scope") != "trvl:read" {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":"invalid_request"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"access_token":"trvl-secret","token_type":"Bearer","expires_in":900}`))
+	}))
+	t.Cleanup(issuer.Close)
+	return issuer
+}
+
+func TestTRVLRefusedSignInFailsHealthButNotRuns(t *testing.T) {
 	server, authorizations := trvlFixture(t, false)
-	set := NewTRVL(server.URL, "trvl-secret", server.Client())
+	issuer := issuerFixture(t, "current", server.URL)
+	set := NewTRVL(server.URL, TRVLTokens(issuer.URL, "rotated-away", server.URL), server.Client())
+	t.Cleanup(func() { _ = set.Close() })
+
+	if err := set.Health(t.Context()); !errors.Is(err, ErrTRVLUnauthorized) {
+		t.Fatalf("health = %v, want ErrTRVLUnauthorized", err)
+	}
+	tools, err := set.Tools(testReadonlyContext{Context: t.Context()})
+	if err != nil || len(tools) != 0 {
+		t.Fatalf("tools = %v, err = %v; a refused sign-in must not fail the travel run", tools, err)
+	}
+	if seen := authorizations(); len(seen) != 0 {
+		t.Fatalf("sent %d requests to TRVL without a token", len(seen))
+	}
+}
+
+func TestTRVLSendsMachineTokenAsBearerHeader(t *testing.T) {
+	server, authorizations := trvlFixture(t, false)
+	issuer := issuerFixture(t, "current", server.URL)
+	set := NewTRVL(server.URL, TRVLTokens(issuer.URL, "current", server.URL), server.Client())
 	t.Cleanup(func() { _ = set.Close() })
 
 	tools, err := set.Tools(testReadonlyContext{Context: t.Context()})
@@ -119,21 +162,21 @@ func TestTRVLSendsTokenAsBearerHeader(t *testing.T) {
 	}
 	for _, header := range seen {
 		if header != "Bearer trvl-secret" {
-			t.Fatalf("Authorization = %q, want the configured bearer token on every request", header)
+			t.Fatalf("Authorization = %q, want the issued bearer token on every request", header)
 		}
 	}
 }
 
 func TestTRVLWithoutTokenRunsWithoutTRVLTools(t *testing.T) {
 	server, authorizations := trvlFixture(t, false)
-	set := NewTRVL(server.URL, " ", server.Client())
+	set := NewTRVL(server.URL, TRVLTokens(server.URL, "", server.URL), server.Client())
 
 	tools, err := set.Tools(testReadonlyContext{Context: t.Context()})
 	if err != nil || len(tools) != 0 {
 		t.Fatalf("tools = %v, err = %v; want no TRVL tools and no run failure", tools, err)
 	}
-	if err := set.Health(t.Context()); !errors.Is(err, ErrTRVLTokenMissing) {
-		t.Fatalf("health = %v, want ErrTRVLTokenMissing", err)
+	if err := set.Health(t.Context()); !errors.Is(err, ErrTRVLSecretMissing) {
+		t.Fatalf("health = %v, want ErrTRVLSecretMissing", err)
 	}
 	if seen := authorizations(); len(seen) != 0 {
 		t.Fatalf("sent %d unauthenticated requests to TRVL", len(seen))
@@ -142,7 +185,7 @@ func TestTRVLWithoutTokenRunsWithoutTRVLTools(t *testing.T) {
 
 func TestTRVLRejectedTokenFailsHealthButNotRuns(t *testing.T) {
 	server, authorizations := trvlFixture(t, true)
-	set := NewTRVL(server.URL, "stale-token", server.Client())
+	set := NewTRVL(server.URL, oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "stale-token"}), server.Client())
 	t.Cleanup(func() { _ = set.Close() })
 
 	// Health probes TRVL itself, so it turns red before any travel run.

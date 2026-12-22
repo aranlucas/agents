@@ -10,6 +10,7 @@ import (
 
 	"github.com/aranlucas/agents/internal/agents/travel"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"golang.org/x/oauth2"
 	"google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/tool"
 	"google.golang.org/adk/v2/tool/toolconfirmation"
@@ -42,7 +43,7 @@ func TestMCPFrameworkResults(t *testing.T) {
 			t.Cleanup(httpServer.Close)
 			for name, toolset := range map[string]tool.Toolset{
 				"kroger": NewKroger(httpServer.Client(), httpServer.URL),
-				"travel": travel.NewTRVL(httpServer.URL, "fixture-token", httpServer.Client()),
+				"travel": travel.NewTRVL(httpServer.URL, oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "fixture-token"}), httpServer.Client()),
 			} {
 				t.Run(name, func(t *testing.T) {
 					if closer, ok := toolset.(io.Closer); ok {

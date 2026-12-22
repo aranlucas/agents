@@ -133,7 +133,7 @@ func TestLoadAuthDefaultsOutsideProduction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Auth.Issuer != defaultAuthIssuer || cfg.Auth.Audience != "https://agents.example.com" || cfg.Auth.JWKSURL() != defaultAuthIssuer+"/jwks" {
+	if cfg.Auth.Issuer != DefaultAuthIssuer || cfg.Auth.Audience != "https://agents.example.com" || cfg.Auth.JWKSURL() != DefaultAuthIssuer+"/jwks" {
 		t.Fatalf("auth overrides = %#v", cfg.Auth)
 	}
 }

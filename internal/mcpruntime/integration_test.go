@@ -17,6 +17,7 @@ import (
 	"github.com/aranlucas/agents/internal/mcpruntime"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"go.opentelemetry.io/otel/trace"
+	"golang.org/x/oauth2"
 	"google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/agent/llmagent"
 	"google.golang.org/adk/v2/model"
@@ -99,7 +100,7 @@ func TestMCPMetadataAndConnectionsFollowRunLifetime(t *testing.T) {
 			if name == "kroger" {
 				set = grocery.NewKroger(httpServer.Client(), httpServer.URL)
 			} else {
-				trvl := travel.NewTRVL(httpServer.URL, "trvl-token", httpServer.Client())
+				trvl := travel.NewTRVL(httpServer.URL, oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "trvl-token"}), httpServer.Client())
 				set, closeShared = trvl, trvl.Close
 				defer func() { _ = closeShared() }()
 			}

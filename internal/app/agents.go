@@ -12,6 +12,7 @@ import (
 	"github.com/aranlucas/agents/internal/agents/wellness"
 	"github.com/aranlucas/agents/internal/bootstrap"
 	"github.com/aranlucas/agents/internal/common"
+	"github.com/aranlucas/agents/internal/config"
 	"github.com/aranlucas/agents/internal/providerpolicy"
 	"github.com/aranlucas/agents/internal/providers/openai"
 
@@ -44,10 +45,10 @@ func BuildSpecialists(ctx context.Context, rt *Runtime, toolsets ...tool.Toolset
 	availableProviders := providerpolicy.FallbackProviders(cfg.Providers)
 	webLoader := common.NewWebLoader(common.NewHTTPClient(20*time.Second, 4<<20), 100_000)
 	krogerClient := grocery.NewKroger(common.NewHTTPClient(30*time.Second, 8<<20).Client, integrations.KrogerMCPURL)
-	if integrations.TRVLMCPToken == "" {
-		log.Printf("TRVL_MCP_TOKEN is not set; the travel agent runs without TRVL tools")
+	if integrations.TRVLMCPClientSecret == "" {
+		log.Printf("TRVL_MCP_CLIENT_SECRET is not set; the travel agent runs without TRVL tools")
 	}
-	trvl := travel.NewTRVL(integrations.TRVLMCPURL, integrations.TRVLMCPToken, common.NewHTTPClient(20*time.Second, 8<<20).Client)
+	trvl := travel.NewTRVL(integrations.TRVLMCPURL, travel.TRVLTokens(config.DefaultAuthIssuer, integrations.TRVLMCPClientSecret, integrations.TRVLMCPURL), common.NewHTTPClient(20*time.Second, 8<<20).Client)
 	complete := false
 	defer func() {
 		if !complete {
