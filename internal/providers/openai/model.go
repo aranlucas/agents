@@ -3,6 +3,7 @@ package openai
 
 import (
 	"context"
+	json "encoding/json/v2"
 	"errors"
 	"fmt"
 	"iter"
@@ -19,6 +20,7 @@ import (
 	"github.com/aranlucas/agents/internal/rate"
 	sdkopenai "github.com/openai/openai-go/v3"
 	"github.com/openai/openai-go/v3/option"
+	"github.com/openai/openai-go/v3/packages/ssestream"
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/adk/v2/model/openaimodel"
 	"google.golang.org/genai"
@@ -267,6 +269,12 @@ func (m *Model) runProvider(ctx context.Context, pc providerClient, req *model.L
 		if response == nil {
 			continue
 		}
+		// A filtered turn can be terminal without producing any text. Do not
+		// mistake it for a stalled provider or flush buffered reasoning.
+		if response.FinishReason == genai.FinishReasonSafety || response.ErrorCode != "" {
+			yield(response, nil)
+			return true, nil
+		}
 		if timer != nil {
 			// Reasoning is not usable output. Hold it until this provider wins
 			// so a fallback never combines responses from different models.
@@ -313,39 +321,56 @@ func hasUsableContent(response *model.LLMResponse) bool {
 	return false
 }
 
+func statusError(provider, modelName string, status int, code string, cause error) *ProviderError {
+	e := &ProviderError{Provider: provider, Model: modelName, Status: status, Kind: ProviderErrorHTTP, cause: cause}
+	switch status {
+	case http.StatusUnauthorized:
+		e.Kind, e.Retryable = ProviderErrorAuthentication, true
+	case http.StatusForbidden:
+		// A 403 can also mean moderation or policy enforcement. Only switch
+		// providers for explicit credential or model access failures.
+		switch code {
+		case "invalid_api_key", "insufficient_permissions", "model_access_denied":
+			e.Kind, e.Retryable = ProviderErrorAuthentication, true
+		}
+	case http.StatusNotFound:
+		e.Kind, e.Retryable = ProviderErrorNotFound, true
+	case http.StatusTooManyRequests:
+		e.Kind, e.Retryable = ProviderErrorRateLimit, true
+	case http.StatusPaymentRequired, http.StatusRequestTimeout, http.StatusRequestEntityTooLarge, 498: // Groq capacity
+		e.Retryable = true
+	default:
+		e.Retryable = status >= http.StatusInternalServerError
+	}
+	return e
+}
+
 func providerError(provider, modelName string, err error) error {
 	if apiErr, ok := errors.AsType[*sdkopenai.Error](err); ok {
-		retryable := apiErr.StatusCode == http.StatusRequestTimeout ||
-			apiErr.StatusCode == http.StatusRequestEntityTooLarge ||
-			apiErr.StatusCode == http.StatusTooManyRequests ||
-			apiErr.StatusCode >= http.StatusInternalServerError
-		kind := ProviderErrorHTTP
-		switch apiErr.StatusCode {
-		case http.StatusUnauthorized, http.StatusForbidden:
-			kind = ProviderErrorAuthentication
-		case http.StatusNotFound:
-			kind = ProviderErrorNotFound
-		case http.StatusTooManyRequests:
-			kind = ProviderErrorRateLimit
+		return statusError(provider, modelName, apiErr.StatusCode, apiErr.Code, err)
+	}
+	// OpenRouter can send a numeric HTTP error code inside a 200 SSE stream.
+	if streamErr, ok := errors.AsType[*ssestream.StreamError](err); ok {
+		var event struct {
+			Error struct {
+				Code int `json:"code"`
+			} `json:"error"`
 		}
-		return &ProviderError{
-			Provider:  provider,
-			Model:     modelName,
-			Status:    apiErr.StatusCode,
-			Retryable: retryable,
-			Kind:      kind,
-			cause:     err,
+		if json.Unmarshal(streamErr.Event.Data, &event) == nil && event.Error.Code >= 400 && event.Error.Code < 600 {
+			return statusError(provider, modelName, event.Error.Code, "", err)
 		}
+		return &ProviderError{Provider: provider, Model: modelName, Kind: ProviderErrorResponseSchema, cause: err}
 	}
 	if _, ok := errors.AsType[net.Error](err); ok || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 		return &ProviderError{Provider: provider, Model: modelName, Retryable: true, Kind: ProviderErrorNetwork, cause: err}
 	}
 	switch {
 	case errors.Is(err, openaimodel.ErrEmptyResponse),
-		errors.Is(err, openaimodel.ErrNoChoices),
-		errors.Is(err, openaimodel.ErrNoOutputItems),
-		errors.Is(err, openaimodel.ErrNoTextOrToolContent):
+		errors.Is(err, openaimodel.ErrNoChoices):
 		return &ProviderError{Provider: provider, Model: modelName, Retryable: true, Kind: ProviderErrorEmptyResponse, cause: err}
+	// ADK can discard the content_filter finish reason for empty completions.
+	case errors.Is(err, openaimodel.ErrNoOutputItems), errors.Is(err, openaimodel.ErrNoTextOrToolContent):
+		return &ProviderError{Provider: provider, Model: modelName, Kind: ProviderErrorEmptyResponse, cause: err}
 	case errors.Is(err, openaimodel.ErrUnsupportedMessageContentType),
 		errors.Is(err, openaimodel.ErrUnsupportedOutputItemType),
 		errors.Is(err, openaimodel.ErrFunctionCallArgs),

@@ -17,6 +17,12 @@ Portless serves the gateway at `https://agents.localhost`; its first run may ask
 
 `/live` reports process liveness. `/ready` (alias `/health`) checks the migrated database without calling model providers. `/travel/health` reports degraded while `TRVL_MCP_CLIENT_SECRET` is missing or the sign-in is rejected.
 
+## Streaming and failover
+
+Run one gateway replica per SQLite volume. Live replay and stop requests use process memory. After a restart, reconnect loads the saved ADK session and the next run can start immediately. An interrupted generation cannot resume across deployments.
+
+The gateway forwards text as it arrives. Set `AGUI_STREAM_SMOOTHING=true` locally to restore paced chunks. With a configured fallback, the primary gets 30 seconds to produce text or a tool call. Once output starts, the gateway never switches providers mid-answer.
+
 ## Sign-in
 
 The apps sign people in with the shared auth ([sidequest-labs/auth](https://github.com/sidequest-labs/auth), `https://auth.aranlucas.workers.dev`) and call the gateway with its access tokens. Every route except health, capabilities and public agents needs `Authorization: Bearer <token>`, where the token is a JWT the shared auth issued for this gateway's resource: the gateway checks its signature against the shared auth's JWKS, `iss` (`AUTH_ISSUER`, pinned to https://auth.aranlucas.workers.dev/api/auth), `aud` (`AUTH_AUDIENCE`), `exp`, and the `agents:access` scope. Rows belong to the token's `sub`, the shared-auth user ID. In development `AUTH_AUDIENCE` defaults to the development gateway, `https://agents-gateway-development.up.railway.app`.

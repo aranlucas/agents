@@ -35,15 +35,19 @@ func TestMCPFrameworkResults(t *testing.T) {
 		{name: "image", content: []mcp.Content{&mcp.ImageContent{MIMEType: "image/png", Data: []byte{1, 2, 3}}}, want: `MCP image: mimeType="image/png", size=3 bytes`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			server := mcp.NewServer(&mcp.Implementation{Name: "results", Version: "1"}, nil)
-			server.AddTool(&mcp.Tool{Name: "get_weekly_deals", Description: "Fixture", InputSchema: map[string]any{"type": "object"}}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
-				return &mcp.CallToolResult{Content: tc.content}, nil
-			})
-			httpServer := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{JSONResponse: true}))
-			t.Cleanup(httpServer.Close)
+			fixture := func(name string) *httptest.Server {
+				server := mcp.NewServer(&mcp.Implementation{Name: "results", Version: "1"}, nil)
+				server.AddTool(&mcp.Tool{Name: name, Description: "Fixture", InputSchema: map[string]any{"type": "object"}}, func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+					return &mcp.CallToolResult{Content: tc.content}, nil
+				})
+				httpServer := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{JSONResponse: true}))
+				t.Cleanup(httpServer.Close)
+				return httpServer
+			}
+			krogerServer, travelServer := fixture("get_weekly_deals"), fixture("destination_info")
 			for name, toolset := range map[string]tool.Toolset{
-				"kroger": NewKroger(httpServer.Client(), httpServer.URL),
-				"travel": travel.NewTRVL(httpServer.URL, oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "fixture-token"}), httpServer.Client()),
+				"kroger": NewKroger(krogerServer.Client(), krogerServer.URL),
+				"travel": travel.NewTRVL(travelServer.URL, oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "fixture-token"}), travelServer.Client()),
 			} {
 				t.Run(name, func(t *testing.T) {
 					if closer, ok := toolset.(io.Closer); ok {

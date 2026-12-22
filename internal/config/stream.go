@@ -16,7 +16,7 @@ type StreamSmoothing struct {
 }
 
 func DefaultStreamSmoothing() StreamSmoothing {
-	return StreamSmoothing{Enabled: true, Chunking: "word", CharsPerChunk: 64, ChunkDelay: 18 * time.Millisecond}
+	return StreamSmoothing{Enabled: false, Chunking: "word", CharsPerChunk: 64, ChunkDelay: 18 * time.Millisecond}
 }
 
 // Normalize also accepts programmatically constructed policies. A zero delay
@@ -45,7 +45,7 @@ func loadStreamSmoothing(getenv func(string) string) StreamSmoothing {
 	if rawEnabled := strings.TrimSpace(getenv("AGUI_STREAM_SMOOTHING")); rawEnabled != "" {
 		parsed, err := strconv.ParseBool(rawEnabled)
 		if err != nil {
-			log.Printf("invalid AGUI_STREAM_SMOOTHING=%q, defaulting to true", rawEnabled)
+			log.Printf("invalid AGUI_STREAM_SMOOTHING=%q, defaulting to false", rawEnabled)
 		} else {
 			result.Enabled = parsed
 		}

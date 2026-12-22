@@ -8,6 +8,7 @@ import (
 	"iter"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -20,6 +21,7 @@ import (
 	"github.com/aranlucas/agents/internal/auth"
 	"github.com/aranlucas/agents/internal/auth/authtest"
 	"github.com/aranlucas/agents/internal/config"
+	"github.com/aranlucas/agents/internal/storage"
 	"google.golang.org/adk/v2/agent"
 
 	"google.golang.org/adk/v2/agent/llmagent"
@@ -564,6 +566,46 @@ func TestSessionChecksShoppingOwner(t *testing.T) {
 		recorder := serveKroger(t, newKrogerTokens(), http.MethodGet, "/session", token, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
 		if recorder.Code != status {
 			t.Errorf("%s: %d", token, recorder.Code)
+		}
+	}
+}
+
+func TestGatewayCanRunImmediatelyAfterInterruptedDeployment(t *testing.T) {
+	db, err := storage.Open(filepath.Join(t.TempDir(), "sessions.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if err := db.Migrate(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	sessions, err := db.NewSessionService()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := newStubAgent(t, "travel_agent")
+	key := agui.ActiveRunKey{AppName: a.Name(), UserID: "user-a", ThreadID: "interrupted"}
+	if err := sessions.BeginActiveRun(t.Context(), key, "previous", time.Now().Add(4*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	registry, err := agentruntime.NewRegistry(agentruntime.Entry{Route: "travel", AppName: a.Name(), Agent: a})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler, err := New(config.Config{}, Dependencies{Registry: registry, Sessions: sessions, Verifier: acceptingVerifier{}, Now: time.Now})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, endpoint := range []string{"connect", "run"} {
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/agent/travel/"+endpoint, strings.NewReader(`{"threadId":"interrupted","runId":"replacement","messages":[{"id":"m","role":"user","content":"hello"}]}`))
+		ctx, cancel := context.WithTimeout(req.Context(), 3*time.Second)
+		req = req.WithContext(ctx)
+		req.Header.Set("Authorization", "Bearer test")
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, req)
+		cancel()
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "RUN_FINISHED") {
+			t.Fatalf("%s returned %d %s", endpoint, w.Code, w.Body.String())
 		}
 	}
 }

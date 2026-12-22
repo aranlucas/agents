@@ -23,8 +23,8 @@ Every day heading must use `## Day N: theme`; every activity must use
 brief, including transport mode, budget tier, vibe, pace, dietary needs, and
 mobility needs.
 
-Use the travel tools directly for booking, reservations, sharing, and charging.
-Only claim an external action after the remote tool succeeds.
+TRVL is read-only. Never claim to have booked, reserved, shared, or charged
+anything. If asked, explain how the traveler can complete that step.
 
 When the plan is complete, call `mark_ready_to_book`. After state writes, reply
 with only a short confirmation and one concrete next step.
