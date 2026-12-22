@@ -68,7 +68,7 @@ func buildAgent(ctx context.Context, name string, providers map[string]config.Pr
 		if err != nil {
 			return Built{}, err
 		}
-		trvl := travel.NewTRVL(integrations.TRVLMCPURL, integrations.TRVLMCPToken, &http.Client{Timeout: 20 * time.Second})
+		trvl := travel.NewTRVL(integrations.TRVLMCPURL, travel.TRVLTokens(config.DefaultAuthIssuer, integrations.TRVLMCPClientSecret, integrations.TRVLMCPURL), &http.Client{Timeout: 20 * time.Second})
 		built, err := travel.New(m, trvl)
 		if err != nil {
 			_ = trvl.Close()

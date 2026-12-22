@@ -11,11 +11,11 @@ cp .env.example .env
 make dev
 ~~~
 
-Startup needs `APP_ENV`, `GROQ_API_KEY`, and `OPENROUTER_API_KEY`; production also requires `AUTH_AUDIENCE` and `ALLOWED_ORIGINS`. `TRVL_MCP_TOKEN` enables the travel agent's TRVL search tools. Everything else in [.env.example](.env.example) is optional.
+Startup needs `APP_ENV`, `GROQ_API_KEY`, and `OPENROUTER_API_KEY`; production also requires `AUTH_AUDIENCE` and `ALLOWED_ORIGINS`. `TRVL_MCP_CLIENT_SECRET` enables the travel agent's TRVL search tools. Everything else in [.env.example](.env.example) is optional.
 
 Portless serves the gateway at `https://agents.localhost`; its first run may ask for `sudo`. Startup migrates `.data/agents.db` (override with `DATABASE_PATH`).
 
-`/live` reports process liveness. `/ready` (alias `/health`) checks the migrated database without calling model providers. `/travel/health` reports degraded while `TRVL_MCP_TOKEN` is missing or TRVL rejects it.
+`/live` reports process liveness. `/ready` (alias `/health`) checks the migrated database without calling model providers. `/travel/health` reports degraded while `TRVL_MCP_CLIENT_SECRET` is missing or the sign-in is rejected.
 
 ## Sign-in
 

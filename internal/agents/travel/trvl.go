@@ -10,12 +10,13 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/aranlucas/agents/internal/mcpruntime"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"golang.org/x/oauth2"
+	"golang.org/x/oauth2/clientcredentials"
 	"golang.org/x/sync/semaphore"
 	"google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/auth"
@@ -31,15 +32,20 @@ const (
 	// trvlHealthRetry bounds how often the public health route contacts TRVL
 	// after a failed discovery.
 	trvlHealthRetry = time.Minute
+
+	// trvlClientID is this service's machine client in the shared auth, which
+	// limits it to trvlScope. TRVL accepts it as a token subject.
+	trvlClientID = "travel-agent"
+	trvlScope    = "trvl:read"
 )
 
 var (
-	// ErrTRVLTokenMissing reports that TRVL_MCP_TOKEN is unset. The travel
-	// agent keeps its planning tools but has no TRVL search tools.
-	ErrTRVLTokenMissing = errors.New("TRVL_MCP_TOKEN is not set; TRVL tools are disabled")
-	// ErrTRVLUnauthorized reports that TRVL answered 401 or 403 to the
-	// configured token.
-	ErrTRVLUnauthorized = errors.New("TRVL rejected TRVL_MCP_TOKEN")
+	// ErrTRVLSecretMissing reports that TRVL_MCP_CLIENT_SECRET is unset. The
+	// travel agent keeps its planning tools but has no TRVL search tools.
+	ErrTRVLSecretMissing = errors.New("TRVL_MCP_CLIENT_SECRET is not set; TRVL tools are disabled")
+	// ErrTRVLUnauthorized reports that the shared auth refused the client
+	// secret, or that TRVL answered 401 or 403 to the token it issued.
+	ErrTRVLUnauthorized = errors.New("the travel agent's sign-in to TRVL was rejected")
 )
 
 // closableToolset is the MCP toolset ADK returns: discovery plus cleanup.
@@ -67,16 +73,34 @@ type TRVLToolset interface {
 	Health(context.Context) error
 }
 
+// TRVLTokens signs in to TRVL as this service: it exchanges the client secret
+// for short-lived access tokens and renews them. It returns nil without a secret.
+func TRVLTokens(issuer, clientSecret, endpoint string) oauth2.TokenSource {
+	if clientSecret == "" {
+		return nil
+	}
+	config := clientcredentials.Config{
+		ClientID:       trvlClientID,
+		ClientSecret:   clientSecret,
+		TokenURL:       issuer + "/oauth2/token",
+		Scopes:         []string{trvlScope},
+		EndpointParams: url.Values{"resource": {endpoint}},
+		AuthStyle:      oauth2.AuthStyleInHeader,
+	}
+	// The source outlives any one run, so it carries its own deadline.
+	client := &http.Client{Timeout: 10 * time.Second}
+	return config.TokenSource(context.WithValue(context.Background(), oauth2.HTTPClient, client))
+}
+
 // NewTRVL uses ADK-Go's official MCP adapter and the official MCP Go SDK.
 // Discovery is deadline-bound and cached; tool calls are bounded by the
-// supplied HTTP client's timeout. Without a token the toolset offers no tools,
+// supplied HTTP client's timeout. Without a token source the toolset offers no tools,
 // so the travel agent still plans itineraries.
-func NewTRVL(endpoint, token string, client *http.Client) TRVLToolset {
+func NewTRVL(endpoint string, tokens oauth2.TokenSource, client *http.Client) TRVLToolset {
 	if err := validateTRVLEndpoint(endpoint); err != nil {
 		return &invalidTRVLToolset{err: err}
 	}
-	token = strings.TrimSpace(token)
-	if token == "" {
+	if tokens == nil {
 		return disabledTRVLToolset{}
 	}
 	if client == nil {
@@ -93,7 +117,7 @@ func NewTRVL(endpoint, token string, client *http.Client) TRVLToolset {
 		MetadataProvider: mcpruntime.Metadata,
 		// ADK's auth.Transport sends the token as a Bearer header on every
 		// request and refuses redirects that would carry it to another host.
-		Auth: auth.StaticToken(token),
+		Auth: auth.TokenSourceProvider(tokens),
 		Transport: &mcp.StreamableClientTransport{
 			Endpoint:             endpoint,
 			HTTPClient:           &observed,
@@ -149,7 +173,7 @@ func (c *cachedToolset) discover(ctx agent.ReadonlyContext, health bool) ([]tool
 	}
 	tools, err := c.inner.Tools(readonlyDeadlineContext{ReadonlyContext: ctx, Context: deadline})
 	if err != nil {
-		if c.auth.rejectedSince(started) {
+		if c.auth.rejectedSince(started) || signInRefused(err) {
 			err = fmt.Errorf("%w: %w", ErrTRVLUnauthorized, err)
 		}
 		c.failure, c.failedAt = err, time.Now()
@@ -158,6 +182,14 @@ func (c *cachedToolset) discover(ctx agent.ReadonlyContext, health bool) ([]tool
 	}
 	c.tools, c.expires, c.failure = tools, time.Now().Add(trvlDiscoveryTTL), nil
 	return slices.Clone(c.tools), nil
+}
+
+// signInRefused reports that the shared auth rejected the client itself, as
+// opposed to being unreachable or failing.
+func signInRefused(err error) bool {
+	refused, ok := errors.AsType[*oauth2.RetrieveError](err)
+	return ok && refused.Response != nil && refused.Response.StatusCode >= 400 && refused.Response.StatusCode < 500 &&
+		refused.Response.StatusCode != http.StatusTooManyRequests
 }
 
 func (c *cachedToolset) Close() error {
@@ -220,12 +252,12 @@ func (probeContext) AppName() string                      { return AppName }
 func (probeContext) SessionID() string                    { return "" }
 func (probeContext) Branch() string                       { return "" }
 
-// disabledTRVLToolset stands in when TRVL_MCP_TOKEN is unset.
+// disabledTRVLToolset stands in when TRVL_MCP_CLIENT_SECRET is unset.
 type disabledTRVLToolset struct{}
 
 func (disabledTRVLToolset) Name() string                                     { return "trvl_mcp" }
 func (disabledTRVLToolset) Tools(agent.ReadonlyContext) ([]tool.Tool, error) { return nil, nil }
-func (disabledTRVLToolset) Health(context.Context) error                     { return ErrTRVLTokenMissing }
+func (disabledTRVLToolset) Health(context.Context) error                     { return ErrTRVLSecretMissing }
 func (disabledTRVLToolset) Close() error                                     { return nil }
 
 type invalidTRVLToolset struct{ err error }

@@ -18,8 +18,8 @@ const (
 	defaultDatabasePath = ".data/agents.db"
 	defaultKrogerMCPURL = "https://ai-meal-planner-mcp.aranlucas.workers.dev/mcp"
 	defaultTRVLMCPURL   = "https://trvl-production.up.railway.app/mcp"
-	// defaultAuthIssuer is the shared auth (sidequest-labs/auth).
-	defaultAuthIssuer = "https://auth.aranlucas.workers.dev/api/auth"
+	// DefaultAuthIssuer is the shared auth (sidequest-labs/auth).
+	DefaultAuthIssuer = "https://auth.aranlucas.workers.dev/api/auth"
 	// developmentAuthAudience is the development gateway's resource
 	// identifier in the shared auth. Production names its own.
 	developmentAuthAudience = "https://agents-gateway-development.up.railway.app"
@@ -54,7 +54,7 @@ var Keys = []Key{
 	{Name: "BRAVE_API_KEY", Railway: true},
 	{Name: "KROGER_MCP_URL"},
 	{Name: "TRVL_MCP_URL"},
-	{Name: "TRVL_MCP_TOKEN", Railway: true},
+	{Name: "TRVL_MCP_CLIENT_SECRET", Railway: true},
 	{Name: "SENTRY_DSN", Railway: true},
 	{Name: "AGUI_STREAM_SMOOTHING"},
 	{Name: "AGUI_STREAM_CHUNKING"},
@@ -103,9 +103,9 @@ type Integrations struct {
 	BraveAPIKey  string
 	KrogerMCPURL string
 	TRVLMCPURL   string
-	// TRVLMCPToken is the bearer token TRVL's HTTP MCP server requires. Without
-	// it the travel agent runs without TRVL tools.
-	TRVLMCPToken string
+	// TRVLMCPClientSecret signs the travel agent in to TRVL through the shared
+	// auth. Without it the travel agent runs without TRVL tools.
+	TRVLMCPClientSecret string
 }
 
 // Auth configures verification of the shared auth's access tokens.
@@ -232,10 +232,10 @@ func LoadIntegrations(getenv func(string) string) (Integrations, error) {
 
 func loadIntegrations(getenv func(string) string) (Integrations, error) {
 	result := Integrations{
-		BraveAPIKey:  env(getenv, "BRAVE_API_KEY"),
-		KrogerMCPURL: envDefault(getenv, "KROGER_MCP_URL", defaultKrogerMCPURL),
-		TRVLMCPURL:   envDefault(getenv, "TRVL_MCP_URL", defaultTRVLMCPURL),
-		TRVLMCPToken: env(getenv, "TRVL_MCP_TOKEN"),
+		BraveAPIKey:         env(getenv, "BRAVE_API_KEY"),
+		KrogerMCPURL:        envDefault(getenv, "KROGER_MCP_URL", defaultKrogerMCPURL),
+		TRVLMCPURL:          envDefault(getenv, "TRVL_MCP_URL", defaultTRVLMCPURL),
+		TRVLMCPClientSecret: env(getenv, "TRVL_MCP_CLIENT_SECRET"),
 	}
 	for name, raw := range map[string]string{"KROGER_MCP_URL": result.KrogerMCPURL, "TRVL_MCP_URL": result.TRVLMCPURL} {
 		if err := validateHTTPSURL(name, raw); err != nil {
@@ -315,7 +315,7 @@ func onRailway(getenv func(string) string) bool {
 // default would accept tokens minted for another deployment.
 func loadAuth(getenv func(string) string, environment Environment) (Auth, error) {
 	result := Auth{
-		Issuer:   envDefault(getenv, "AUTH_ISSUER", defaultAuthIssuer),
+		Issuer:   envDefault(getenv, "AUTH_ISSUER", DefaultAuthIssuer),
 		Audience: env(getenv, "AUTH_AUDIENCE"),
 	}
 	if result.Audience == "" {
@@ -324,7 +324,7 @@ func loadAuth(getenv func(string) string, environment Environment) (Auth, error)
 		}
 		result.Audience = developmentAuthAudience
 	}
-	if result.Issuer != defaultAuthIssuer {
+	if result.Issuer != DefaultAuthIssuer {
 		return Auth{}, errors.New("AUTH_ISSUER must match the shared auth exactly")
 	}
 	if err := validateHTTPSURL("AUTH_AUDIENCE", result.Audience); err != nil {
