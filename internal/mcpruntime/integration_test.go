@@ -47,14 +47,14 @@ func (m callModel) GenerateContent(_ context.Context, req *model.LLMRequest, _ b
 }
 
 func TestMCPMetadataAndConnectionsFollowRunLifetime(t *testing.T) {
-	for _, name := range []string{"kroger", "travel"} {
+	for name, toolName := range map[string]string{"kroger": "get_weekly_deals", "travel": "destination_info"} {
 		t.Run(name, func(t *testing.T) {
 			var mu sync.Mutex
 			var metas []map[string]any
 			var authorizations []string
 			initializations, discoveries, deletions := 0, 0, 0
 			server := mcp.NewServer(&mcp.Implementation{Name: "fixture", Version: "1"}, nil)
-			mcp.AddTool(server, &mcp.Tool{Name: "get_weekly_deals", Description: "fixture"}, func(_ context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, map[string]any, error) {
+			mcp.AddTool(server, &mcp.Tool{Name: toolName, Description: "fixture"}, func(_ context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, map[string]any, error) {
 				mu.Lock()
 				metas = append(metas, req.Params.Meta)
 				mu.Unlock()
@@ -104,7 +104,7 @@ func TestMCPMetadataAndConnectionsFollowRunLifetime(t *testing.T) {
 				set, closeShared = trvl, trvl.Close
 				defer func() { _ = closeShared() }()
 			}
-			built, err := llmagent.New(llmagent.Config{Name: "mcp_fixture", Model: callModel{toolName: "get_weekly_deals"}, Toolsets: []tool.Toolset{set}})
+			built, err := llmagent.New(llmagent.Config{Name: "mcp_fixture", Model: callModel{toolName: toolName}, Toolsets: []tool.Toolset{set}})
 			if err != nil {
 				t.Fatal(err)
 			}

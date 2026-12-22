@@ -6,6 +6,7 @@ package providerpolicy
 import (
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/aranlucas/agents/internal/config"
 )
@@ -82,6 +83,10 @@ func ResolveRequired(providers map[string]config.Provider, policy Policy) (confi
 	provider.ReasoningEffort = policy.ReasoningEffort
 	provider.RequestsPerMinute = policy.RequestsPerMinute
 	provider.Fallbacks = configuredFallbacks(providers, policy.Fallbacks)
+	// Reserve time for another provider if the primary stalls before output.
+	if len(provider.Fallbacks) > 0 && provider.FirstContentTimeout == 0 {
+		provider.FirstContentTimeout = 30 * time.Second
+	}
 	return provider, nil
 }
 

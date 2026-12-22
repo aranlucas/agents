@@ -104,7 +104,7 @@ type CopilotKitRuntime struct {
 // /agent/<id>/run endpoint. Suggestions are lazy for private agents, while
 // public suggestions are eager so the public Resume homepage pays no handler
 // construction cost on its first request.
-func NewCopilotKitRuntime(registry *agentruntime.Registry, sessions session.Service, clientID func(string) string, opts ...Option) (*CopilotKitRuntime, error) {
+func NewCopilotKitRuntime(registry *agentruntime.Registry, sessions session.Service, store ActiveRunStore, clientID func(string) string, opts ...Option) (*CopilotKitRuntime, error) {
 	if registry == nil {
 		return nil, errors.New("agent registry is required")
 	}
@@ -115,7 +115,7 @@ func NewCopilotKitRuntime(registry *agentruntime.Registry, sessions session.Serv
 		clientID = func(route string) string { return route }
 	}
 
-	runner, err := NewSessionAgentRunner(sessions)
+	runner, err := NewSessionAgentRunner(sessions, store)
 	if err != nil {
 		return nil, err
 	}

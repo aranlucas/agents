@@ -79,7 +79,8 @@ func testCopilotKitRuntimeWithSessions(t *testing.T, llm model.LLM, sessions ses
 	if err != nil {
 		t.Fatal(err)
 	}
-	runtime, err := NewCopilotKitRuntime(registry, sessions, func(string) string { return "resume" }, WithStreamSmoothing(config.StreamSmoothing{Enabled: false, CharsPerChunk: 64}))
+	store, _ := sessions.(ActiveRunStore)
+	runtime, err := NewCopilotKitRuntime(registry, sessions, store, func(string) string { return "resume" }, WithStreamSmoothing(config.StreamSmoothing{Enabled: false, CharsPerChunk: 64}))
 	if err != nil {
 		t.Fatal(err)
 	}

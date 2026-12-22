@@ -60,6 +60,14 @@ func TestResolveRequiredFiltersFallbacksAndPreservesOrder(t *testing.T) {
 	if want := []string{"openrouter"}; !reflect.DeepEqual(resolved.Fallbacks, want) {
 		t.Fatalf("fallbacks = %v, want %v", resolved.Fallbacks, want)
 	}
+	if resolved.FirstContentTimeout <= 0 {
+		t.Fatal("primary has no deadline to give the configured fallback a turn")
+	}
+	delete(providers, "openrouter")
+	solo, err := ResolveRequired(providers, policy)
+	if err != nil || solo.FirstContentTimeout != 0 {
+		t.Fatalf("standalone provider deadline = %v, err = %v", solo.FirstContentTimeout, err)
+	}
 	if providers["groq"].Model != "" || providers["groq"].Fallbacks != nil {
 		t.Fatalf("input provider mutated: %#v", providers["groq"])
 	}

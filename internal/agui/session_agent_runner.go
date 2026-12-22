@@ -19,9 +19,8 @@ import (
 )
 
 // SessionAgentRunner is the gateway's concrete CopilotKit runner. ADK's SQLite-backed
-// session service owns durable state and event history; activeRuns adds a
-// low-latency local path while the optional ActiveRunStore implemented by the
-// session service coordinates ownership, replay, and stop across replicas.
+// session service owns durable state and event history. An optional
+// ActiveRunStore coordinates ownership, replay, and stop across replicas.
 // Unlike IntelligenceAgentRunner, it does not require a managed control plane
 // or realtime metadata subscription.
 type SessionAgentRunner struct {
@@ -30,11 +29,10 @@ type SessionAgentRunner struct {
 	store    ActiveRunStore
 }
 
-func NewSessionAgentRunner(sessions session.Service) (*SessionAgentRunner, error) {
+func NewSessionAgentRunner(sessions session.Service, store ActiveRunStore) (*SessionAgentRunner, error) {
 	if sessions == nil {
 		return nil, errors.New("session service is required")
 	}
-	store, _ := sessions.(ActiveRunStore)
 	return &SessionAgentRunner{sessions: sessions, active: newActiveRuns(store), store: store}, nil
 }
 

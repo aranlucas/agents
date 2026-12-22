@@ -120,6 +120,9 @@ func New(cfg config.Config, deps Dependencies) (http.Handler, error) {
 	runtime, err := agui.NewCopilotKitRuntime(
 		deps.Registry,
 		deps.Sessions,
+		// The SQLite volume has one replica. Keep in-flight replay local so a
+		// dead process cannot leave a lease blocking the next deployment.
+		nil,
 		func(route string) string { return route },
 		agui.WithPendingTools(deps.Pending),
 		agui.WithContextCompaction(deps.Compaction),

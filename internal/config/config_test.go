@@ -269,11 +269,11 @@ func TestLoadStreamSmoothing(t *testing.T) {
 		values map[string]string
 		want   StreamSmoothing
 	}{
-		{name: "defaults", want: StreamSmoothing{Enabled: true, Chunking: "word", CharsPerChunk: 64, ChunkDelay: 18 * time.Millisecond}},
-		{name: "overrides", values: map[string]string{"AGUI_STREAM_SMOOTHING": "false", "AGUI_STREAM_CHUNKING": " LINE ", "AGUI_STREAM_CHUNK_SIZE": "32", "AGUI_STREAM_CHUNK_DELAY_MS": "5"}, want: StreamSmoothing{Enabled: false, Chunking: "line", CharsPerChunk: 32, ChunkDelay: 5 * time.Millisecond}},
-		{name: "invalid", values: map[string]string{"AGUI_STREAM_SMOOTHING": "bad", "AGUI_STREAM_CHUNKING": "bad", "AGUI_STREAM_CHUNK_SIZE": "0", "AGUI_STREAM_CHUNK_DELAY_MS": "-1"}, want: StreamSmoothing{Enabled: true, Chunking: "word", CharsPerChunk: 64, ChunkDelay: 18 * time.Millisecond}},
-		{name: "malformed numbers", values: map[string]string{"AGUI_STREAM_CHUNK_SIZE": "bad", "AGUI_STREAM_CHUNK_DELAY_MS": "bad"}, want: StreamSmoothing{Enabled: true, Chunking: "word", CharsPerChunk: 64, ChunkDelay: 18 * time.Millisecond}},
-		{name: "zero delay", values: map[string]string{"AGUI_STREAM_CHUNK_DELAY_MS": "0", "AGUI_STREAM_CHUNKING": "char"}, want: StreamSmoothing{Enabled: true, Chunking: "char", CharsPerChunk: 64}},
+		{name: "defaults", want: StreamSmoothing{Enabled: false, Chunking: "word", CharsPerChunk: 64, ChunkDelay: 18 * time.Millisecond}},
+		{name: "overrides", values: map[string]string{"AGUI_STREAM_SMOOTHING": "true", "AGUI_STREAM_CHUNKING": " LINE ", "AGUI_STREAM_CHUNK_SIZE": "32", "AGUI_STREAM_CHUNK_DELAY_MS": "5"}, want: StreamSmoothing{Enabled: true, Chunking: "line", CharsPerChunk: 32, ChunkDelay: 5 * time.Millisecond}},
+		{name: "invalid", values: map[string]string{"AGUI_STREAM_SMOOTHING": "bad", "AGUI_STREAM_CHUNKING": "bad", "AGUI_STREAM_CHUNK_SIZE": "0", "AGUI_STREAM_CHUNK_DELAY_MS": "-1"}, want: StreamSmoothing{Enabled: false, Chunking: "word", CharsPerChunk: 64, ChunkDelay: 18 * time.Millisecond}},
+		{name: "malformed numbers", values: map[string]string{"AGUI_STREAM_CHUNK_SIZE": "bad", "AGUI_STREAM_CHUNK_DELAY_MS": "bad"}, want: StreamSmoothing{Enabled: false, Chunking: "word", CharsPerChunk: 64, ChunkDelay: 18 * time.Millisecond}},
+		{name: "zero delay", values: map[string]string{"AGUI_STREAM_SMOOTHING": "true", "AGUI_STREAM_CHUNK_DELAY_MS": "0", "AGUI_STREAM_CHUNKING": "char"}, want: StreamSmoothing{Enabled: true, Chunking: "char", CharsPerChunk: 64}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			values := requiredEnv()

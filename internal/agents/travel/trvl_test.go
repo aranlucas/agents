@@ -71,15 +71,17 @@ func TestTRVLDiscoveryWaitHonorsCancellationAndClose(t *testing.T) {
 	}
 }
 
-// trvlFixture serves one MCP tool and records the Authorization header of
+// trvlFixture serves a mixed catalog and records the Authorization header of
 // every request. With reject set it answers 401, as production TRVL does to a
 // missing or wrong token.
 func trvlFixture(t *testing.T, reject bool) (*httptest.Server, func() []string) {
 	t.Helper()
 	server := mcp.NewServer(&mcp.Implementation{Name: "trvl-fixture", Version: "1"}, nil)
-	mcp.AddTool(server, &mcp.Tool{Name: "search_flights", Description: "fixture"}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, map[string]any, error) {
-		return nil, map[string]any{"ok": true}, nil
-	})
+	for _, name := range []string{"search_flights", "create_trip", "configure_provider", "unknown_tool"} {
+		mcp.AddTool(server, &mcp.Tool{Name: name, Description: "fixture"}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, map[string]any, error) {
+			return nil, map[string]any{"ok": true}, nil
+		})
+	}
 	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{JSONResponse: true})
 	var mu sync.Mutex
 	var authorizations []string
@@ -150,7 +152,7 @@ func TestTRVLSendsMachineTokenAsBearerHeader(t *testing.T) {
 	t.Cleanup(func() { _ = set.Close() })
 
 	tools, err := set.Tools(testReadonlyContext{Context: t.Context()})
-	if err != nil || len(tools) != 1 {
+	if err != nil || len(tools) != 1 || tools[0].Name() != "search_flights" {
 		t.Fatalf("tools = %v, err = %v", tools, err)
 	}
 	if err := set.Health(t.Context()); err != nil {

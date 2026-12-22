@@ -48,14 +48,9 @@ var (
 	ErrTRVLUnauthorized = errors.New("the travel agent's sign-in to TRVL was rejected")
 )
 
-// closableToolset is the MCP toolset ADK returns: discovery plus cleanup.
-type closableToolset interface {
-	tool.Toolset
-	io.Closer
-}
-
 type cachedToolset struct {
-	inner    closableToolset
+	inner    tool.Toolset
+	closer   io.Closer
 	auth     *authObserver
 	mu       *semaphore.Weighted
 	tools    []tool.Tool
@@ -128,11 +123,18 @@ func NewTRVL(endpoint string, tokens oauth2.TokenSource, client *http.Client) TR
 	if err != nil {
 		return &invalidTRVLToolset{err: err}
 	}
-	owned, ok := inner.(closableToolset)
+	closer, ok := inner.(io.Closer)
 	if !ok {
 		return &invalidTRVLToolset{err: errors.New("travel MCP toolset does not support cleanup")}
 	}
-	return &cachedToolset{inner: owned, auth: observer, mu: semaphore.NewWeighted(1)}
+	// The travel agent writes its own itinerary and only needs read-only
+	// destination and fare data. Filter before caching, keeping the MCP closer.
+	planning := tool.AllowedToolsPredicate([]string{
+		"destination_info", "travel_guide", "check_visa", "get_weather",
+		"local_events", "nearby_places", "search_restaurants", "explore_destinations", "weekend_getaway",
+		"plan_trip", "find_airports", "search_flights", "search_hotels", "search_ground", "search_route", "search_cars",
+	})
+	return &cachedToolset{inner: tool.FilterToolset(inner, planning), closer: closer, auth: observer, mu: semaphore.NewWeighted(1)}
 }
 
 func (c *cachedToolset) Name() string { return "trvl_mcp" }
@@ -165,7 +167,7 @@ func (c *cachedToolset) discover(ctx agent.ReadonlyContext, health bool) ([]tool
 		return nil, mcp.ErrConnectionClosed
 	}
 	started := time.Now()
-	if len(c.tools) > 0 && started.Before(c.expires) {
+	if started.Before(c.expires) {
 		return slices.Clone(c.tools), nil
 	}
 	if health && c.failure != nil && started.Sub(c.failedAt) < trvlHealthRetry {
@@ -202,7 +204,7 @@ func (c *cachedToolset) Close() error {
 	}
 	c.closed = true
 	c.tools = nil
-	return c.inner.Close()
+	return c.closer.Close()
 }
 
 // authObserver records when TRVL last rejected the gateway's credential. It

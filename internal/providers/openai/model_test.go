@@ -233,7 +233,7 @@ func TestGenerateContentFallsBackOnlyForRetryableFailure(t *testing.T) {
 		t.Fatalf("payload fallback result = %#v %v calls=%d/%d", responses, errs, primaryCalls.Load(), fallbackCalls.Load())
 	}
 
-	primaryStatus.Store(http.StatusUnauthorized)
+	primaryStatus.Store(http.StatusBadRequest)
 	_, errs = collect(adapter.GenerateContent(t.Context(), &model.LLMRequest{Contents: genai.Text("secret prompt")}, false))
 	if len(errs) != 1 || fallbackCalls.Load() != 2 {
 		t.Fatalf("terminal errors/calls = %v/%d", errs, fallbackCalls.Load())
@@ -378,7 +378,7 @@ func TestGenerateContentClassifiesProviderNotFound(t *testing.T) {
 	if !ok {
 		t.Fatalf("error = %T, want ProviderError", errs[0])
 	}
-	if providerError.Provider != "openrouter" || providerError.Model != "test-model" || providerError.Status != http.StatusNotFound || providerError.Kind != ProviderErrorNotFound || providerError.Retryable {
+	if providerError.Provider != "openrouter" || providerError.Model != "test-model" || providerError.Status != http.StatusNotFound || providerError.Kind != ProviderErrorNotFound || !providerError.Retryable {
 		t.Fatalf("provider error = %#v", providerError)
 	}
 	if got := providerError.Error(); got != "provider openrouter could not find model test-model (HTTP 404)" {
@@ -569,5 +569,78 @@ func TestGenerateContentRequestsNoReasoning(t *testing.T) {
 	responses, errs := collect(New(provider, server.Client(), allowLimiter{}).GenerateContent(t.Context(), &model.LLMRequest{Contents: genai.Text("hello")}, false))
 	if len(errs) != 0 || len(responses) != 1 {
 		t.Fatalf("responses/errors = %#v/%v", responses, errs)
+	}
+}
+
+func TestFallbackBeforeOutput(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		status   int
+		body     string
+		fallback bool
+	}{
+		{"revoked", 401, "", true},
+		{"no credit", 402, "", true},
+		{"model permission", 403, `{"error":{"code":"model_access_denied"}}`, true},
+		{"moderation", 403, `{"error":{"code":403,"metadata":{"reasons":["policy"]}}}`, false},
+		{"unknown forbidden", 403, "", false},
+		{"retired", 404, "", true},
+		{"capacity", 498, "", true},
+		{"upstream stream failure", 200, `{"error":{"code":502,"message":"unavailable"},"choices":[]}`, true},
+		{"filtered chat", 200, `{"id":"c","choices":[{"index":0,"delta":{},"finish_reason":"content_filter"}]}`, false},
+		{"stream policy", 200, `{"error":{"code":403,"message":"blocked"},"choices":[]}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				if tc.status == 200 {
+					writeSSE(w, []string{tc.body})
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			defer primary.Close()
+			var calls atomic.Int32
+			backup := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				calls.Add(1)
+				writeSSE(w, []string{`{"id":"c","choices":[{"index":0,"delta":{"content":"backup"},"finish_reason":"stop"}]}`, "[DONE]"})
+			}))
+			defer backup.Close()
+			first, second := testProvider("primary", primary.URL), testProvider("backup", backup.URL)
+			first.API, second.API = config.ChatCompletionsAPI, config.ChatCompletionsAPI
+			first.FirstContentTimeout = 30 * time.Second
+			first.Fallbacks = []string{"backup"}
+			m, err := NewMulti(first, map[string]config.Provider{"backup": second}, primary.Client(), allowLimiter{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, errs := collect(m.GenerateContent(t.Context(), &model.LLMRequest{Contents: genai.Text("hello")}, true))
+			if tc.fallback {
+				if calls.Load() != 1 || len(errs) != 0 || len(out) == 0 || out[0].Content.Parts[0].Text != "backup" {
+					t.Fatalf("calls=%d output=%v errors=%v", calls.Load(), out, errs)
+				}
+			} else if calls.Load() != 0 || len(errs) != 1 || len(out) != 0 {
+				t.Fatalf("calls=%d output=%v errors=%v", calls.Load(), out, errs)
+			}
+		})
+	}
+}
+
+func TestFilteredResponsesNeverSwitchProvider(t *testing.T) {
+	primary := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeSSE(w, []string{`{"type":"response.incomplete","response":{"id":"r","status":"incomplete","incomplete_details":{"reason":"content_filter"},"output":[]}}`, "[DONE]"})
+	}))
+	defer primary.Close()
+	first := testProvider("primary", primary.URL)
+	first.FirstContentTimeout = 30 * time.Second
+	m := newModel([]config.Provider{first, testProvider("backup", "https://example.invalid")}, primary.Client(), allowLimiter{})
+	m.providers[1].model = scriptedModel(func(context.Context) iter.Seq2[*model.LLMResponse, error] {
+		t.Fatal("retried filtered response")
+		return nil
+	})
+	out, errs := collect(m.GenerateContent(t.Context(), toolRequest(), true))
+	if len(errs) == 0 && (len(out) != 1 || out[0].FinishReason != genai.FinishReasonSafety) {
+		t.Fatalf("expected terminal safety response or error, got %v", out)
 	}
 }
