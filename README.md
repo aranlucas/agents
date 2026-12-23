@@ -44,6 +44,6 @@ GET /session requires a verified gateway bearer and returns only the shared subj
 make check && make test && make build
 ~~~
 
-Install golangci-lint v2.15.0 (the version [CI](.github/workflows/ci.yml) uses). Optionally install [hk](https://hk.jdx.dev/) and run `hk install`: it formats and lints on commit and runs the full check sequence on push ([hk.pkl](hk.pkl)).
+Install golangci-lint v2.15.0, the version [CI](.github/workflows/ci.yml) uses; `mise install` does this from [mise.toml](mise.toml). Optionally install [hk](https://hk.jdx.dev/) and run `hk install`: it formats and lints on commit and runs the full check sequence on push ([hk.pkl](hk.pkl)).
 
 See [runtime notes](docs/adk-runtime.md), [Railway operations](.railway/README.md), the [roadmap](ROADMAP.md), and [security](SECURITY.md). Licensed under [MIT](LICENSE).
