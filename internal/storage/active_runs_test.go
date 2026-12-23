@@ -37,12 +37,18 @@ func TestD1ActiveRunLeaseReplayStopAndReplacement(t *testing.T) {
 	if err := service.AppendActiveRunEvent(t.Context(), key, "run-1", 0, started, false); err != nil {
 		t.Fatalf("idempotent event retry: %v", err)
 	}
+	if err := service.AppendActiveRunEvent(t.Context(), key, "run-1", 2, finished, true); !errors.Is(err, agui.ErrActiveRunNotFound) {
+		t.Fatalf("terminal event skipped an index: %v", err)
+	}
 	conflicting := []byte(`{"type":"RUN_STARTED","threadId":"thread-1","runId":"other"}`)
 	if err := service.AppendActiveRunEvent(t.Context(), key, "run-1", 0, conflicting, false); err == nil {
 		t.Fatal("conflicting event retry succeeded")
 	}
 	if err := service.AppendActiveRunEvent(t.Context(), key, "run-1", 1, finished, true); err != nil {
 		t.Fatal(err)
+	}
+	if err := service.AppendActiveRunEvent(t.Context(), key, "run-1", 0, started, false); err != nil {
+		t.Fatalf("retry of earlier event after completion: %v", err)
 	}
 	snapshot, err := service.LoadActiveRun(t.Context(), key, "run-1", 0)
 	if err != nil || !snapshot.Finished || len(snapshot.Events) != 2 {
