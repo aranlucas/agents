@@ -23,4 +23,6 @@ Keep every variable to preserve declared in `railway.go`; omitted variables are 
 
 ## Deploy when GitHub CI is unavailable
 
-The service waits for GitHub checks before deploying a push. If Actions cannot run, `make railway-up ENV=production` deploys the local checkout and bypasses that wait. Run `make check && make test` and review the checkout before using this manual path.
+The service waits for GitHub checks before deploying a push to `main`. Empty pushes and changes confined to GitHub workflows or Dependabot configuration skip automatic deployment. Any other changed file triggers deployment, including docs, lockfiles and `.railway/` files. To redeploy manually, choose **Deploy Latest Commit** in Railway.
+
+If Actions cannot run, `make railway-up ENV=production` deploys the local checkout and bypasses that wait. Run `make check && make test` and review the checkout before using this manual path.
