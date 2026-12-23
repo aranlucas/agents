@@ -13,6 +13,8 @@ make dev
 
 Startup needs `APP_ENV`, `GROQ_API_KEY`, and `OPENROUTER_API_KEY`; production also requires `AUTH_AUDIENCE` and `ALLOWED_ORIGINS`. `TRVL_MCP_CLIENT_SECRET` enables the travel agent's TRVL search tools. Everything else in [.env.example](.env.example) is optional.
 
+To run without paid keys, set `APP_ENV=development`, dummy values for both keys, and `MODEL_BASE_URL` to an OpenAI-compatible server on localhost. Every provider then uses that server: travel calls `/chat/completions`, the other agents `/responses`. Startup refuses `MODEL_BASE_URL` in any other environment.
+
 Portless serves the gateway at `https://agents.localhost`; its first run may ask for `sudo`. Startup migrates `.data/agents.db` (override with `DATABASE_PATH`).
 
 `/live` reports process liveness. `/ready` (alias `/health`) checks the migrated database without calling model providers. `/travel/health` reports degraded while `TRVL_MCP_CLIENT_SECRET` is missing or the sign-in is rejected.

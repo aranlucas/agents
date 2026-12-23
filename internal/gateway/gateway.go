@@ -375,54 +375,15 @@ func Run(ctx context.Context) error {
 	defer flushSentry()
 	startup.mark("sentry")
 
-	rt, err := app.Open(ctx, cfg)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = rt.Close() }()
-	startup.mark("database")
-
-	specialists, err := app.BuildSpecialists(ctx, rt, agui.NewAGUIToolset(rt.Pending))
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err := specialists.Close(); err != nil {
-			log.Printf("close specialist MCP connections: %v", err)
-		}
-	}()
-	registry, err := specialists.Registry()
-	if err != nil {
-		return fmt.Errorf("build agent registry: %w", err)
-	}
-	startup.mark("agents")
-
 	keys, err := auth.NewKeySet(cfg.Auth.JWKSURL(), nil)
 	if err != nil {
 		return fmt.Errorf("configure shared-auth signing keys: %w", err)
 	}
-	gatewayTokens, err := auth.NewVerifier(keys, auth.Requirements{Issuer: cfg.Auth.Issuer, Audience: cfg.Auth.Audience, Scope: GatewayScope})
+	handler, closeGateway, err := compose(ctx, cfg, keys, &startup)
 	if err != nil {
-		return fmt.Errorf("configure shared-auth verifier: %w", err)
+		return err
 	}
-	krogerTokens, err := auth.NewVerifier(keys, auth.Requirements{
-		Issuer: cfg.Auth.Issuer, Audience: grocery.KrogerEndpoint(cfg.Integrations.KrogerMCPURL), Scope: KrogerScope,
-	})
-	if err != nil {
-		return fmt.Errorf("configure Kroger token verifier: %w", err)
-	}
-	handler, err := New(cfg, Dependencies{
-		Compaction: agentruntime.DefaultCompaction(),
-		Registry:   registry, Sessions: rt.Sessions, Artifacts: rt.Artifacts, Pending: rt.Pending,
-		Verifier:     auth.WithLegacyUserIDs(gatewayTokens, cfg.Auth.LegacyUserIDs),
-		KrogerTokens: krogerTokens,
-		Database:     rt.DB,
-		Now:          time.Now,
-	})
-	if err != nil {
-		return fmt.Errorf("build gateway: %w", err)
-	}
-	startup.mark("handler")
+	defer closeGateway()
 
 	server := &http.Server{
 		Addr:    ":" + cfg.HTTP.Port,
@@ -461,4 +422,61 @@ func Run(ctx context.Context) error {
 		return fmt.Errorf("gateway server failed: %w", serveErr)
 	}
 	return nil
+}
+
+// compose opens the database, builds every agent, and mounts the gateway's
+// routes, verifying access tokens with keys. Call the returned function to
+// release its resources once requests have finished.
+func compose(ctx context.Context, cfg config.Config, keys *auth.KeySet, startup *startupTimer) (_ http.Handler, _ func(), err error) {
+	rt, err := app.Open(ctx, cfg)
+	if err != nil {
+		return nil, nil, err
+	}
+	closeAll := func() { _ = rt.Close() }
+	defer func() {
+		if err != nil {
+			closeAll()
+		}
+	}()
+	startup.mark("database")
+
+	specialists, err := app.BuildSpecialists(ctx, rt, agui.NewAGUIToolset(rt.Pending))
+	if err != nil {
+		return nil, nil, err
+	}
+	closeAll = func() {
+		if err := specialists.Close(); err != nil {
+			log.Printf("close specialist MCP connections: %v", err)
+		}
+		_ = rt.Close()
+	}
+	registry, err := specialists.Registry()
+	if err != nil {
+		return nil, nil, fmt.Errorf("build agent registry: %w", err)
+	}
+	startup.mark("agents")
+
+	gatewayTokens, err := auth.NewVerifier(keys, auth.Requirements{Issuer: cfg.Auth.Issuer, Audience: cfg.Auth.Audience, Scope: GatewayScope})
+	if err != nil {
+		return nil, nil, fmt.Errorf("configure shared-auth verifier: %w", err)
+	}
+	krogerTokens, err := auth.NewVerifier(keys, auth.Requirements{
+		Issuer: cfg.Auth.Issuer, Audience: grocery.KrogerEndpoint(cfg.Integrations.KrogerMCPURL), Scope: KrogerScope,
+	})
+	if err != nil {
+		return nil, nil, fmt.Errorf("configure Kroger token verifier: %w", err)
+	}
+	handler, err := New(cfg, Dependencies{
+		Compaction: agentruntime.DefaultCompaction(),
+		Registry:   registry, Sessions: rt.Sessions, Artifacts: rt.Artifacts, Pending: rt.Pending,
+		Verifier:     auth.WithLegacyUserIDs(gatewayTokens, cfg.Auth.LegacyUserIDs),
+		KrogerTokens: krogerTokens,
+		Database:     rt.DB,
+		Now:          time.Now,
+	})
+	if err != nil {
+		return nil, nil, fmt.Errorf("build gateway: %w", err)
+	}
+	startup.mark("handler")
+	return handler, closeAll, nil
 }
