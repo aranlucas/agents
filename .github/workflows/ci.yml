@@ -28,7 +28,7 @@ jobs:
           cache: false
       - name: Restore Go modules and build outputs
         id: cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ${{ steps.go.outputs.GOMODCACHE }}
@@ -48,3 +48,11 @@ jobs:
           install-only: true
       - run: make check && make test
       - run: make build
+      - name: Save Go modules and build outputs
+        if: success() && github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ steps.go.outputs.GOMODCACHE }}
+            ${{ steps.go.outputs.GOCACHE }}
+          key: ${{ steps.cache.outputs.cache-primary-key }}
