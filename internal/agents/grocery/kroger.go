@@ -19,17 +19,6 @@ import (
 	"google.golang.org/adk/v2/tool/mcptoolset"
 )
 
-type krogerTokenKey struct{}
-
-func WithKrogerToken(ctx context.Context, token string) context.Context {
-	return context.WithValue(ctx, krogerTokenKey{}, strings.TrimSpace(token))
-}
-
-func KrogerToken(ctx context.Context) (string, bool) {
-	token, ok := ctx.Value(krogerTokenKey{}).(string)
-	return token, ok && token != ""
-}
-
 type Kroger struct {
 	client         *http.Client
 	endpoint       string
@@ -96,7 +85,7 @@ func (k *Kroger) Tools(ctx agent.ReadonlyContext) ([]tool.Tool, error) {
 	if err != nil {
 		return nil, err
 	}
-	deadline, cancel := context.WithTimeout(WithKrogerToken(ctx, token), 15*time.Second)
+	deadline, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	tools, err := inner.Tools(krogerReadonlyContext{ReadonlyContext: ctx, Context: deadline})
 	if err != nil {
