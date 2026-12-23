@@ -1,6 +1,7 @@
 # Repository instructions
 
 - Use `make`; verify with `make check && make test`. Run validation commands sequentially; do not overlap checks, tests, or builds. Keep the configured worker limits so local validation leaves the computer responsive.
+- That command is what CI's Go job runs, plus `make build` there. It needs no secrets or network once modules are downloaded, and takes about 1–2 minutes with a warm build cache. `internal/gateway/conversation_test.go` runs a full conversation with a tool call against a local fake provider. Not covered: real model providers, the shared auth's live signing keys, the TRVL, Kroger and Brave services, the mobile apps, and the Railway build and plan.
 - Keep one root Go module, command entry points in `cmd`, and service implementation in `internal`. `cmd/agents` is the deployable command; developer tools stay separate.
 - Review Go agent changes against the [ADK Go reference](https://pkg.go.dev/google.golang.org/adk/v2).
 - Validate tool arguments in application handlers; provider schemas do not replace domain validation.

@@ -51,6 +51,7 @@ var Keys = []Key{
 	{Name: "MISTRAL_API_KEY", Railway: true},
 	{Name: "NVIDIA_NIM_API_KEY", Railway: true},
 	{Name: "OPENROUTER_API_KEY", Railway: true},
+	{Name: "MODEL_BASE_URL"},
 	{Name: "BRAVE_API_KEY", Railway: true},
 	{Name: "KROGER_MCP_URL"},
 	{Name: "TRVL_MCP_URL"},
@@ -207,13 +208,17 @@ func loadCommon(getenv func(string) string, defaultPort string) (Config, error) 
 	if err != nil {
 		return Config{}, err
 	}
+	providers := LoadProviders(getenv)
+	if err := overrideModelBaseURL(providers, env(getenv, "MODEL_BASE_URL"), environment); err != nil {
+		return Config{}, err
+	}
 	startupTrace, _ := strconv.ParseBool(env(getenv, "STARTUP_TRACE"))
 	return Config{
 		Environment:  environment,
 		DatabasePath: databasePath,
 		HTTP:         HTTP{Port: port},
 		Stream:       loadStreamSmoothing(getenv),
-		Providers:    LoadProviders(getenv),
+		Providers:    providers,
 		Integrations: integrations,
 		SentryDSN:    env(getenv, "SENTRY_DSN"),
 		Version:      env(getenv, "RAILWAY_GIT_COMMIT_SHA"),
@@ -269,6 +274,28 @@ func LoadProviders(getenv func(string) string) map[string]Provider {
 		}
 	}
 	return providers
+}
+
+// overrideModelBaseURL points every configured provider at one server, such as
+// a local fake. Provider API keys are sent there, so only development may set
+// it, and plain HTTP must stay on this machine.
+func overrideModelBaseURL(providers map[string]Provider, raw string, environment Environment) error {
+	if raw == "" {
+		return nil
+	}
+	if environment != EnvironmentDevelopment {
+		return errors.New("MODEL_BASE_URL is only allowed when APP_ENV is development")
+	}
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Hostname() == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" ||
+		(parsed.Scheme != "https" && !isLocalHTTPOrigin(parsed)) {
+		return errors.New("MODEL_BASE_URL must be an absolute HTTPS URL, or HTTP on localhost")
+	}
+	for name, provider := range providers {
+		provider.BaseURL = raw
+		providers[name] = provider
+	}
+	return nil
 }
 
 func env(getenv func(string) string, key string) string {

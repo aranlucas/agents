@@ -288,3 +288,42 @@ func TestLoadStreamSmoothing(t *testing.T) {
 		})
 	}
 }
+
+// Provider keys go wherever this points, so only development may move them,
+// and never in cleartext to another machine.
+func TestModelBaseURLIsDevelopmentOnly(t *testing.T) {
+	load := func(environment, baseURL string) (Config, error) {
+		env := map[string]string{
+			"APP_ENV": environment, "MODEL_BASE_URL": baseURL,
+			"GROQ_API_KEY": "dummy", "OPENROUTER_API_KEY": "dummy",
+			"ALLOWED_ORIGINS": "https://app.example.com", "AUTH_AUDIENCE": "https://agents.example.com",
+		}
+		return Load(func(key string) string { return env[key] })
+	}
+	for _, baseURL := range []string{"http://127.0.0.1:8080/v1", "http://localhost:8080/v1", "https://models.example.com/v1"} {
+		cfg, err := load("development", baseURL)
+		if err != nil {
+			t.Fatalf("development %s: %v", baseURL, err)
+		}
+		for name, provider := range cfg.Providers {
+			if provider.BaseURL != baseURL {
+				t.Errorf("%s base URL = %q, want %q", name, provider.BaseURL, baseURL)
+			}
+		}
+		for _, environment := range []string{"test", "production"} {
+			if _, err := load(environment, baseURL); err == nil {
+				t.Errorf("%s accepted MODEL_BASE_URL %s", environment, baseURL)
+			}
+		}
+	}
+	for _, baseURL := range []string{"http://models.example.com/v1", "127.0.0.1:8080", "ftp://localhost/v1", "https://user:pass@models.example.com/v1"} {
+		if _, err := load("development", baseURL); err == nil {
+			t.Errorf("development accepted MODEL_BASE_URL %s", baseURL)
+		}
+	}
+	for _, environment := range []string{"test", "production"} {
+		if _, err := load(environment, ""); err != nil {
+			t.Errorf("%s without MODEL_BASE_URL: %v", environment, err)
+		}
+	}
+}
