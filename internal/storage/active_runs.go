@@ -64,12 +64,14 @@ func (s *SessionService) AppendActiveRunEvent(ctx context.Context, key agui.Acti
 	if terminal {
 		terminalValue = 1
 	}
+	// Events start at zero and are removed only with their run. Seek to the
+	// last index instead of counting the entire stream on every append.
 	results, err := s.db.Run(ctx,
 		Statement{SQL: `INSERT INTO agui_active_run_events
 			(app_name, user_id, thread_id, run_id, event_index, event_json, created_at)
 			SELECT ?, ?, ?, ?, ?, ?, ?
 			WHERE EXISTS (SELECT 1 FROM agui_active_runs WHERE app_name = ? AND user_id = ? AND thread_id = ? AND run_id = ? AND status = 'active' AND expires_at > ?)
-			AND ? = (SELECT COUNT(*) FROM agui_active_run_events WHERE app_name = ? AND user_id = ? AND thread_id = ? AND run_id = ?)
+			AND ? = (SELECT COALESCE(MAX(event_index) + 1, 0) FROM agui_active_run_events WHERE app_name = ? AND user_id = ? AND thread_id = ? AND run_id = ?)
 			ON CONFLICT(app_name, user_id, thread_id, run_id, event_index) DO NOTHING`, Params: []any{key.AppName, key.UserID, key.ThreadID, runID, index, string(trimmed), now, key.AppName, key.UserID, key.ThreadID, runID, now, index, key.AppName, key.UserID, key.ThreadID, runID}},
 		Statement{SQL: `UPDATE agui_active_runs SET updated_at = ?, status = CASE WHEN ? = 1 THEN 'finished' ELSE status END
 			WHERE app_name = ? AND user_id = ? AND thread_id = ? AND run_id = ?
