@@ -22,9 +22,19 @@
         "checkSuites": true
       },
       "build": {
-        "builder": "RAILPACK"
+        "builder": "RAILPACK",
+        "watchPatterns": [
+          "**",
+          "!/.github/",
+          "/.github/**",
+          "!/.github/workflows/",
+          "!/.github/workflows/**",
+          "!/.github/dependabot.yml",
+          "!/.github/dependabot.yaml"
+        ]
       },
       "deploy": {
+        "preDeployCommand": [],
         "sleepApplication": true,
         "limitOverride": {
           "containers": {

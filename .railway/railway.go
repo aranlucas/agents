@@ -13,11 +13,25 @@ func Railway() railway.Project {
 		// Railpack builds cmd/agents into /app/out and starts ./out.
 		// Migrations run at startup,
 		// since volumes are unavailable during pre-deploy.
-		"build":        map[string]any{"builder": "RAILPACK"},
+		"build": map[string]any{
+			"builder": "RAILPACK",
+			// Skip deploys for workflow and Dependabot changes. The parent
+			// directory is excluded and re-included so nested exclusions apply.
+			"watchPatterns": []string{
+				"**",
+				"!/.github/",
+				"/.github/**",
+				"!/.github/workflows/",
+				"!/.github/workflows/**",
+				"!/.github/dependabot.yml",
+				"!/.github/dependabot.yaml",
+			},
+		},
 		"volumeMounts": map[string]any{"/app/.data": data},
 		"healthcheck":  "/ready",
 		"replicas":     map[string]any{"us-west2": 1},
 		"deploy": map[string]any{
+			"preDeployCommand": []string{},
 			// Serverless keeps the idle gateway's public endpoint available.
 			"sleepApplication": true,
 			"limitOverride": map[string]any{
