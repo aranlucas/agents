@@ -186,6 +186,22 @@ func (d *DB) NewSessionService() (*SessionService, error) {
 	return &SessionService{Service: adk, db: d, now: time.Now}, nil
 }
 
+// Delete removes a session and everything the gateway keeps for its thread:
+// artifacts, pending client-tool calls, and active-run rows (their events
+// cascade). The session goes last, so after a failure the thread is still
+// listed and can be deleted again. Deleting a missing session is not an error.
+func (s *SessionService) Delete(ctx context.Context, req *session.DeleteRequest) error {
+	scope := []any{req.AppName, req.UserID, req.SessionID}
+	if _, err := s.db.Run(ctx,
+		Statement{SQL: "DELETE FROM artifacts WHERE app_name = ? AND user_id = ? AND session_id = ?", Params: scope},
+		Statement{SQL: "DELETE FROM pending_client_tools WHERE app_name = ? AND user_id = ? AND thread_id = ?", Params: scope},
+		Statement{SQL: "DELETE FROM agui_active_runs WHERE app_name = ? AND user_id = ? AND thread_id = ?", Params: scope},
+	); err != nil {
+		return fmt.Errorf("delete thread records: %w", err)
+	}
+	return s.Service.Delete(ctx, req)
+}
+
 func (d *DB) adkSessionService() (session.Service, error) {
 	gormDB, err := d.gorm()
 	if err != nil {

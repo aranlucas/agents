@@ -4,7 +4,7 @@ Features for the mobile apps, in order. Each line says what you can do once it s
 
 ## Now
 
-- **Delete a conversation:** remove a thread from the app, along with its saved state, artifacts and pending tool calls.
+- **Delete a conversation:** remove a thread from the app, along with its saved state, artifacts and pending tool calls. The gateway side is done (`DELETE /threads/{threadId}` with `agentId` in the JSON body); the apps still need a list and a delete button.
 
 ## Next
 
@@ -19,5 +19,4 @@ Features for the mobile apps, in order. Each line says what you can do once it s
 
 ## Known bugs
 
-- `GET /threads` returns 400 without `agentId`, so the apps cannot list conversations from every agent at once; CopilotKit treats `agentId` as optional in SSE mode (`internal/agui/copilotkit_threads.go`).
 - `UpdateRecipe` checks access in one transaction and writes in another, so a member removed from a household mid-edit can still overwrite a shared recipe (`internal/grocerystore/library.go`).

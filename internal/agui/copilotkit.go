@@ -210,6 +210,7 @@ func (r *CopilotKitRuntime) EntryHandler(route string) (http.Handler, bool) {
 func (r *CopilotKitRuntime) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /info", r.info)
 	mux.HandleFunc("GET /threads", r.listThreads)
+	mux.HandleFunc("DELETE /threads/{threadId}", r.deleteThread)
 	for _, agent := range r.agents {
 		base := "/agent/" + agent.id
 		mux.Handle("POST "+base+"/run", agent.run)
@@ -255,9 +256,11 @@ func (r *CopilotKitRuntime) info(w http.ResponseWriter, _ *http.Request) {
 		}
 	}
 	if err := common.WriteJSON(w, http.StatusOK, runtimeInfoResponse{
-		Version:         CopilotKitRuntimeVersion,
-		Agents:          agents,
-		Mode:            "sse",
+		Version: CopilotKitRuntimeVersion,
+		Agents:  agents,
+		Mode:    "sse",
+		// Mutations stays false although threads can be deleted: the flag also
+		// advertises rename and archive, which this gateway does not have.
 		ThreadEndpoints: runtimeThreadEndpoints{List: true},
 		Suggestions:     true,
 	}); err != nil {
