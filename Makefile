@@ -29,8 +29,11 @@ vuln:
 fmt:
 	golangci-lint fmt --config=.golangci.yml ./... ./.railway
 
+# Pinned here, not in mise.toml, because Railway builds install every mise tool.
+VARLOCK := npx --yes varlock@1.26.0
+
 dev:
-	portless run --name agents go run ./cmd/agents
+	$(VARLOCK) run --inject vars -- portless run --name agents go run ./cmd/agents
 
 # Live provider evaluation; uses synthetic facts and writes artifacts/recall.
 recall:

@@ -7,13 +7,14 @@ Go gateway that hosts AI agents over AG-UI (CopilotKit's runtime protocol), buil
 You need Go (version from [mise.toml](mise.toml), minimum in [go.mod](go.mod)), Make, and [Portless](https://github.com/vercel-labs/portless) (`npm install -g portless`).
 
 ~~~sh
-cp .env.example .env
 make dev
 ~~~
 
-Startup needs `APP_ENV`, `GROQ_API_KEY`, and `OPENROUTER_API_KEY`; production also requires `AUTH_AUDIENCE` and `ALLOWED_ORIGINS`. `TRVL_MCP_CLIENT_SECRET` enables the travel agent's TRVL search tools. Everything else in [.env.example](.env.example) is optional.
+`make dev` runs through [Varlock](https://varlock.dev), which checks the variables in [.env.schema](.env.schema) and gets the keys from Infisical with `devsecrets` (set up in the homelab repo). Without `devsecrets`, run `NO_DEVSECRETS=true make dev` and put the keys in your environment or an ignored `.env.local`.
 
-To run without paid keys, set `APP_ENV=development`, dummy values for both keys, and `MODEL_BASE_URL` to an OpenAI-compatible server on localhost. Every provider then uses that server: travel calls `/chat/completions`, the other agents `/responses`. Startup refuses `MODEL_BASE_URL` in any other environment.
+Startup needs `APP_ENV`, `GROQ_API_KEY`, and `OPENROUTER_API_KEY`; production also requires `AUTH_AUDIENCE` and `ALLOWED_ORIGINS`. `TRVL_MCP_CLIENT_SECRET` enables the travel agent's TRVL search tools. Everything else in the schema is optional.
+
+To run without paid keys, set `NO_DEVSECRETS=true`, dummy values for both keys, and `MODEL_BASE_URL` to an OpenAI-compatible server on localhost. Every provider then uses that server: travel calls `/chat/completions`, the other agents `/responses`. Startup refuses `MODEL_BASE_URL` in any other environment.
 
 Portless serves the gateway at `https://agents.localhost`; its first run may ask for `sudo`. Startup migrates `.data/agents.db` (override with `DATABASE_PATH`).
 
