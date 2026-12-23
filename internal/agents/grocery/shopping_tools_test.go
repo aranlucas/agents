@@ -614,11 +614,9 @@ func newShoppingCapabilityServer(t *testing.T) *httptest.Server {
 
 func runShoppingAgent(t *testing.T, built agent.Agent, captured *captureShoppingModel) *model.LLMRequest {
 	t.Helper()
-	state := StateDefaults()
-	state[session.KeyPrefixTemp+"kroger_token"] = "token"
 	sessions := session.InMemoryService()
 	if _, err := sessions.Create(t.Context(), &session.CreateRequest{
-		AppName: AppName, UserID: "user_1", SessionID: "thread_1", State: state,
+		AppName: AppName, UserID: "user_1", SessionID: "thread_1", State: StateDefaults(),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -626,7 +624,8 @@ func runShoppingAgent(t *testing.T, built agent.Agent, captured *captureShopping
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, runErr := range run.Run(scopedMCPContext(t), "user_1", "thread_1", genai.NewContentFromText("show my pantry", genai.RoleUser), agent.RunConfig{}) {
+	for _, runErr := range run.Run(scopedMCPContext(t), "user_1", "thread_1", genai.NewContentFromText("show my pantry", genai.RoleUser), agent.RunConfig{},
+		runner.WithStateDelta(map[string]any{session.KeyPrefixTemp + "kroger_token": "token"})) {
 		if runErr != nil {
 			t.Fatal(runErr)
 		}
@@ -646,11 +645,9 @@ func runShoppingTaskAgent(t *testing.T, task agent.Agent, captured *captureShopp
 	if err != nil {
 		t.Fatal(err)
 	}
-	state := StateDefaults()
-	state[session.KeyPrefixTemp+"kroger_token"] = "token"
 	sessions := session.InMemoryService()
 	if _, err := sessions.Create(t.Context(), &session.CreateRequest{
-		AppName: "shopping_test_app", UserID: "user_1", SessionID: "thread_1", State: state,
+		AppName: "shopping_test_app", UserID: "user_1", SessionID: "thread_1", State: StateDefaults(),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -658,7 +655,8 @@ func runShoppingTaskAgent(t *testing.T, task agent.Agent, captured *captureShopp
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, runErr := range run.Run(scopedMCPContext(t), "user_1", "thread_1", genai.NewContentFromText("show my pantry", genai.RoleUser), agent.RunConfig{}) {
+	for _, runErr := range run.Run(scopedMCPContext(t), "user_1", "thread_1", genai.NewContentFromText("show my pantry", genai.RoleUser), agent.RunConfig{},
+		runner.WithStateDelta(map[string]any{session.KeyPrefixTemp + "kroger_token": "token"})) {
 		if runErr != nil {
 			t.Fatal(runErr)
 		}
