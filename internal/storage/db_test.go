@@ -3,6 +3,7 @@ package storage
 import (
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	json "encoding/json/v2"
@@ -88,11 +89,11 @@ func TestRunRollsBackTheWholeBatchOnFailure(t *testing.T) {
 func TestRunEnforcesForeignKeys(t *testing.T) {
 	db := newTestDB(t)
 	_, err := db.Run(t.Context(), Statement{
-		SQL:    "INSERT INTO grocery_list_items (id, list_id, name, quantity, position, added_by, updated_at) VALUES ('i', 'missing', 'milk', '1', 0, 'u', 0)",
+		SQL:    "INSERT INTO shopping_order_items (order_id, position, name, quantity) VALUES ('missing', 0, 'milk', 1)",
 		Params: nil,
 	})
-	if err == nil {
-		t.Fatal("insert referencing a missing list succeeded")
+	if err == nil || !strings.Contains(err.Error(), "FOREIGN KEY") {
+		t.Fatalf("insert referencing a missing order = %v, want a foreign key failure", err)
 	}
 }
 
