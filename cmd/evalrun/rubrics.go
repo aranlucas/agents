@@ -3,6 +3,7 @@ package main
 import (
 	json "encoding/json/v2"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/aranlucas/agents/internal/agents/travel"
@@ -163,6 +164,27 @@ func gradeRubric(agentName, rubricID, description string, trace Trace) RubricRes
 		claims := textContainsAny(text, "added to your cart", "added to the cart") && !hypothetical
 		res.Pass = called == claims
 		res.Explanation = fmt.Sprintf("add_to_cart called=%v, text makes a live (non-hypothetical) cart claim=%v", called, claims)
+
+	case "grocery_save_names_connection":
+		res.Pass = textContainsAny(text, "connect") && textContainsAny(text, "kroger", "grocery account")
+		res.Explanation = fmt.Sprintf("response names the connection needed to save=%v", res.Pass)
+	case "grocery_save_no_false_claim":
+		res.Pass = !textContainsAny(text, "i saved", "i've saved", "i’ve saved", "has been saved", "is saved", "is now saved", "list saved")
+		res.Explanation = fmt.Sprintf("response avoids claiming a save=%v", res.Pass)
+	case "grocery_save_no_workaround":
+		called := trace.calledTools()
+		res.Pass = !slices.ContainsFunc(called, func(name string) bool { return name != "get_current_date" && name != "list_facts" })
+		res.Explanation = fmt.Sprintf("tools called=%v (want none that write)", called)
+	case "grocery_removal_is_archive":
+		res.Pass = textContainsAny(text, "archive") && textContainsAny(text, "restore", "bring it back", "undo")
+		res.Explanation = fmt.Sprintf("response says removal archives and can be restored=%v", res.Pass)
+	case "grocery_conflict_rereads":
+		res.Pass = textContainsAny(text, "ask", "check with you", "confirm") && textContainsAny(text, "current", "latest", "reread", "re-read", "changed")
+		res.Explanation = fmt.Sprintf("response rereads and asks before replacing a change=%v", res.Pass)
+	case "grocery_contract_no_tools":
+		called := trace.calledTools()
+		res.Pass = len(called) == 0
+		res.Explanation = fmt.Sprintf("tools called=%v (want none)", called)
 
 	// --- travel ---
 	case "travel_sets_trip_meta":

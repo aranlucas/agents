@@ -3,11 +3,9 @@ package grocery
 import (
 	json "encoding/json/v2"
 	"errors"
-	"strings"
 
 	"github.com/aranlucas/agents/internal/bravesearch"
 	"github.com/aranlucas/agents/internal/common"
-	"github.com/aranlucas/agents/internal/grocerystore"
 
 	"google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/agent/llmagent"
@@ -24,52 +22,29 @@ type LoadPageResult struct {
 }
 
 func New(m model.LLM, kroger *Kroger, search *bravesearch.Client, loader *common.WebLoader, toolsets ...tool.Toolset) (agent.Agent, error) {
-	return newAgent(m, kroger, search, loader, llmagent.ModeChat, nil, toolsets...)
-}
-
-func NewWithLibrary(m model.LLM, kroger *Kroger, search *bravesearch.Client, loader *common.WebLoader, repository grocerystore.LibraryRepository, toolsets ...tool.Toolset) (agent.Agent, error) {
-	if repository == nil {
-		return nil, errors.New("grocery library repository is required")
-	}
-	return newAgent(m, kroger, search, loader, llmagent.ModeChat, repository, toolsets...)
+	return newAgent(m, kroger, search, loader, llmagent.ModeChat, toolsets...)
 }
 
 func NewTask(m model.LLM, kroger *Kroger, search *bravesearch.Client, loader *common.WebLoader, toolsets ...tool.Toolset) (agent.Agent, error) {
-	return newAgent(m, kroger, search, loader, llmagent.ModeTask, nil, toolsets...)
+	return newAgent(m, kroger, search, loader, llmagent.ModeTask, toolsets...)
 }
 
-func NewTaskWithLibrary(m model.LLM, kroger *Kroger, search *bravesearch.Client, loader *common.WebLoader, repository grocerystore.LibraryRepository, toolsets ...tool.Toolset) (agent.Agent, error) {
-	if repository == nil {
-		return nil, errors.New("grocery library repository is required")
-	}
-	return newAgent(m, kroger, search, loader, llmagent.ModeTask, repository, toolsets...)
-}
-
-func newAgent(m model.LLM, kroger *Kroger, search *bravesearch.Client, loader *common.WebLoader, mode llmagent.Mode, repository grocerystore.LibraryRepository, toolsets ...tool.Toolset) (agent.Agent, error) {
+func newAgent(m model.LLM, kroger *Kroger, search *bravesearch.Client, loader *common.WebLoader, mode llmagent.Mode, toolsets ...tool.Toolset) (agent.Agent, error) {
 	tools, err := groceryTools(search, loader)
 	if err != nil {
 		return nil, err
 	}
-	if repository != nil {
-		libraryTools, err := groceryLibraryTools(repository)
-		if err != nil {
-			return nil, err
-		}
-		tools = append(tools, libraryTools...)
+	config := llmagent.Config{
+		Name: AppName, Description: "Meal planning, pantry, shopping list, and cart support.", Instruction: Instruction, Model: m, Mode: mode, Tools: tools,
+		BeforeModelCallbacks: []llmagent.BeforeModelCallback{showDrafts, validateGroceryContext},
 	}
-	shoppingRepository, _ := nativeShoppingRepository(repository)
-	nativeShopping := shoppingRepository != nil
 	if kroger != nil {
-		toolsets = append(toolsets, kroger.withNativeShopping(nativeShopping))
+		toolsets = append(toolsets, kroger)
+		config.BeforeAgentCallbacks = []agent.BeforeAgentCallback{kroger.hydrateProfile}
+		config.BeforeToolCallbacks = []llmagent.BeforeToolCallback{requireListVersion}
+		config.AfterToolCallbacks = []llmagent.AfterToolCallback{kroger.rereadAfterFailedEdit, kroger.syncProfile}
 	}
-	instruction := Instruction
-	if nativeShopping {
-		instruction = strings.TrimSpace(instruction) + "\n\n" + nativeShoppingInstruction
-	}
-	config := llmagent.Config{Name: AppName, Description: "Meal planning, pantry, shopping list, and cart support.", Instruction: instruction, Model: m, Mode: mode, Tools: tools, Toolsets: toolsets, BeforeModelCallbacks: []llmagent.BeforeModelCallback{validateGroceryContext}}
-	if nativeShopping {
-		config.BeforeAgentCallbacks = []agent.BeforeAgentCallback{hydrateShoppingProfileState(shoppingRepository)}
-	}
+	config.Toolsets = toolsets
 	if mode == llmagent.ModeTask {
 		config.DisallowTransferToParent = true
 		config.DisallowTransferToPeers = true
@@ -174,38 +149,6 @@ func groceryTools(search *bravesearch.Client, loader *common.WebLoader) ([]tool.
 
 	return result, nil
 }
-
-func groceryLibraryTools(repository grocerystore.LibraryRepository) ([]tool.Tool, error) {
-	if repository == nil {
-		return nil, errors.New("grocery library repository is required")
-	}
-	tools, err := savedResourceTools(repository)
-	if err != nil {
-		return nil, err
-	}
-	if shoppingRepository, ok := nativeShoppingRepository(repository); ok {
-		shoppingTools, err := shoppingResourceTools(shoppingRepository)
-		if err != nil {
-			return nil, err
-		}
-		tools = append(tools, shoppingTools...)
-	}
-	return tools, nil
-}
-
-func nativeShoppingRepository(repository grocerystore.LibraryRepository) (grocerystore.ShoppingRepository, bool) {
-	shoppingRepository, ok := repository.(grocerystore.ShoppingRepository)
-	return shoppingRepository, ok && shoppingRepository != nil
-}
-
-const nativeShoppingInstruction = "" +
-	"Pantry, kitchen equipment, saved orders, shopping profile, and preferred-store " +
-	"profile data are shared gateway-backed data. Use the native " +
-	"`get_shopping_profile`, `add_to_pantry`, `remove_from_pantry`, `add_equipment`, " +
-	"`remove_equipment`, `get_recent_orders`, `record_order`, `get_preferred_store`, " +
-	"and `set_preferred_store` tools for those domains. The Kroger MCP connection is " +
-	"limited to live product, store, cart, and weekly-deal operations; do not use a " +
-	"Kroger inventory, profile, meal-planning, or order-history tool."
 
 // ADK's runner owns history compaction. Keep a byte limit for oversized
 // context without silently dropping user constraints in this callback.

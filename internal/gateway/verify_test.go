@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aranlucas/agents/internal/agents/grocery"
 	"github.com/aranlucas/agents/internal/auth"
 	"github.com/aranlucas/agents/internal/auth/authtest"
 	"github.com/aranlucas/agents/internal/config"
@@ -126,10 +127,13 @@ func TestVerifyServe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Config accepts only https; the Kroger toolset also allows loopback http.
+	cfg.Integrations.KrogerMCPURL = cmp.Or(os.Getenv("VERIFY_KROGER_MCP_URL"), cfg.Integrations.KrogerMCPURL)
 	for name, change := range map[string]map[string]any{
 		"alice": {}, "bob": {},
-		"expired":  {"exp": time.Now().Add(-time.Hour).Unix()},
-		"no-scope": {"scope": "openid"},
+		"alice-kroger": {"sub": "alice", "aud": grocery.KrogerEndpoint(cfg.Integrations.KrogerMCPURL), "scope": KrogerScope},
+		"expired":      {"exp": time.Now().Add(-time.Hour).Unix()},
+		"no-scope":     {"scope": "openid"},
 	} {
 		claims := authtest.Claims(name, time.Now())
 		claims["iss"], claims["exp"] = cfg.Auth.Issuer, time.Now().Add(8*time.Hour).Unix()

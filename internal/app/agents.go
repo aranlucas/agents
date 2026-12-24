@@ -107,10 +107,10 @@ func BuildSpecialists(ctx context.Context, rt *Runtime, toolsets ...tool.Toolset
 		if err != nil {
 			return err
 		}
-		if groceryAgent, err = grocery.NewWithLibrary(m, krogerClient, rt.Brave, webLoader, rt.Groceries, toolsets...); err != nil {
+		if groceryAgent, err = grocery.New(m, krogerClient, rt.Brave, webLoader, toolsets...); err != nil {
 			return err
 		}
-		groceryTaskAgent, err = grocery.NewTaskWithLibrary(m, krogerClient, rt.Brave, webLoader, rt.Groceries, toolsets...)
+		groceryTaskAgent, err = grocery.NewTask(m, krogerClient, rt.Brave, webLoader, toolsets...)
 		return err
 	})
 	err := builds.Wait()

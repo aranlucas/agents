@@ -15,9 +15,6 @@ Features for the mobile apps, in order. Each line says what you can do once it s
 
 ## Later
 
+- **Past orders:** ask what was in a recent order. The grocery account records orders but has no tool that lists them.
 - **Photo input:** photograph a fridge, pantry or receipt to update a grocery list or shopping profile.
 - **Shared trips:** plan a trip with household members, as you already can with saved grocery lists.
-
-## Known bugs
-
-- `UpdateRecipe` checks access in one transaction and writes in another, so a member removed from a household mid-edit can still overwrite a shared recipe (`internal/grocerystore/library.go`).

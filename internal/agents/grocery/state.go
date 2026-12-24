@@ -40,8 +40,9 @@ type GroceryState struct {
 	TrainingPlan    string               `json:"training_plan"`
 }
 
-// ShoppingProfileState is the durable shopping profile projected into ADK
-// session state and is the sole client-visible pantry contract.
+// ShoppingProfileState copies the shopper's grocery MCP profile into session
+// state for the app. The server reports no added_at (the app needs the field,
+// so it is 0) and cannot list past orders, so RecentOrders stays empty.
 type ShoppingProfileState struct {
 	PreferredStore *ShoppingPreferredStoreState `json:"preferred_store,omitempty"`
 	Pantry         []ShoppingPantryItemState    `json:"pantry"`
@@ -90,9 +91,9 @@ type ShoppingPreferredStoreState struct {
 
 type ShoppingFrequentItemState struct {
 	Name          string `json:"name"`
-	UPC           string `json:"upc"`
+	UPC           string `json:"upc,omitempty"`
 	Orders        int    `json:"orders"`
-	TotalQuantity int    `json:"total_quantity"`
+	TotalQuantity int    `json:"total_quantity,omitzero"`
 }
 
 type RecipeDraft struct {

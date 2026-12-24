@@ -83,3 +83,13 @@ func TestReadStateNormalizesNullShoppingCollections(t *testing.T) {
 		t.Fatalf("null collections were not normalized: %#v", state)
 	}
 }
+
+func TestSetRecipeWritesCompleteStructuredDraft(t *testing.T) {
+	result := turn{server: newGroceryServer(t), connected: true, calls: toolCall("set_recipe", map[string]any{
+		"title": "Pasta", "ingredients": []any{map[string]any{"name": "Pasta", "quantity": "1", "unit": "lb", "note": ""}}, "steps": []any{" Boil pasta "},
+	})}.run(t)
+	recipe := result.state.Recipe
+	if recipe == nil || recipe.Title != "Pasta" || len(recipe.Ingredients) != 1 || len(recipe.Steps) != 1 || recipe.Steps[0] != "Boil pasta" {
+		t.Fatalf("recipe = %#v, response = %v", recipe, result.responses)
+	}
+}

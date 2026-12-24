@@ -73,28 +73,6 @@ type ShoppingProfile struct {
 	FrequentItems  []FrequentItem  `json:"frequent_items"`
 }
 
-type ShoppingRepository interface {
-	Pantry(ctx context.Context, userID string) ([]PantryItem, error)
-	AddPantryItems(ctx context.Context, userID string, items []PantryItem, now time.Time) ([]PantryItem, error)
-	RemovePantryItems(ctx context.Context, userID string, names []string) ([]PantryItem, error)
-	SetPantryQuantity(ctx context.Context, userID, name string, quantity float64) ([]PantryItem, error)
-	ClearPantry(ctx context.Context, userID string) error
-	Equipment(ctx context.Context, userID string) ([]EquipmentItem, error)
-	AddEquipment(ctx context.Context, userID string, items []EquipmentItem, now time.Time) ([]EquipmentItem, error)
-	RemoveEquipment(ctx context.Context, userID string, names []string) ([]EquipmentItem, error)
-	ClearEquipment(ctx context.Context, userID string) error
-	RecordOrder(ctx context.Context, userID string, order Order, now time.Time) (Order, error)
-	RecentOrders(ctx context.Context, userID string, limit int) ([]Order, error)
-	PreferredStore(ctx context.Context, userID string) (*PreferredStore, error)
-	SetPreferredStore(ctx context.Context, userID string, store PreferredStore, now time.Time) (PreferredStore, error)
-	ClearPreferredStore(ctx context.Context, userID string) error
-	ShoppingProfile(ctx context.Context, userID string) (ShoppingProfile, error)
-	ResolveShopper(ctx context.Context, krogerSub string) (string, error)
-	LinkKrogerAccount(ctx context.Context, krogerSub, clerkUserID string, now time.Time) error
-}
-
-var _ ShoppingRepository = (*Store)(nil)
-
 func (s *Store) Pantry(ctx context.Context, userID string) ([]PantryItem, error) {
 	userID, err := s.shoppingUserID(userID)
 	if err != nil {
@@ -834,8 +812,6 @@ func (s *Store) LinkKrogerAccount(ctx context.Context, krogerSub, clerkUserID st
 		{name: "equipment_items", userColumn: "user_id"},
 		{name: "shopping_orders", userColumn: "user_id"},
 		{name: "preferred_stores", userColumn: "user_id"},
-		{name: "grocery_lists", userColumn: "owner_user_id"},
-		{name: "recipes", userColumn: "owner_user_id"},
 	}
 	for _, table := range tables {
 		statements = append(
@@ -896,6 +872,23 @@ func normalizedOptionalString(value *string, maxLength int) (*string, error) {
 		return nil, nil
 	}
 	return &trimmed, nil
+}
+
+func nullableString(value any) any {
+	switch typed := value.(type) {
+	case *string:
+		if typed == nil || strings.TrimSpace(*typed) == "" {
+			return nil
+		}
+		return strings.TrimSpace(*typed)
+	case string:
+		if strings.TrimSpace(typed) == "" {
+			return nil
+		}
+		return strings.TrimSpace(typed)
+	default:
+		return nil
+	}
 }
 
 func nullableInt64(value *int64) any {

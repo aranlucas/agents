@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aranlucas/agents/internal/agentruntime"
 	"github.com/aranlucas/agents/internal/common"
 	"github.com/aranlucas/agents/internal/mcpruntime"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -19,10 +20,11 @@ import (
 	"google.golang.org/adk/v2/tool/mcptoolset"
 )
 
+// Kroger is the grocery MCP server: live store data plus everything a shopper
+// saves. The mobile app reads and writes the same records there.
 type Kroger struct {
-	client         *http.Client
-	endpoint       string
-	nativeShopping bool
+	client   *http.Client
+	endpoint string
 }
 
 func NewKroger(client *http.Client, endpoint string) *Kroger {
@@ -46,24 +48,26 @@ func KrogerEndpoint(endpoint string) string {
 
 func (*Kroger) Name() string { return "kroger_mcp" }
 
-// withNativeShopping returns a per-agent capability view without mutating the
-// shared Kroger client used to construct the chat and wellness task agents.
-func (k *Kroger) withNativeShopping(enabled bool) *Kroger {
-	if k == nil {
-		return nil
+// krogerToken is the shopper's request-scoped MCP token, empty when they have
+// not connected.
+func krogerToken(state session.ReadonlyState) string {
+	if state == nil {
+		return ""
 	}
-	clone := *k
-	clone.nativeShopping = enabled
-	return &clone
+	raw, err := state.Get(session.KeyPrefixTemp + "kroger_token")
+	token, ok := raw.(string)
+	if err != nil || !ok {
+		return ""
+	}
+	return strings.TrimSpace(token)
 }
 
 func (k *Kroger) Tools(ctx agent.ReadonlyContext) ([]tool.Tool, error) {
-	if k == nil || ctx == nil || ctx.ReadonlyState() == nil {
+	if k == nil || ctx == nil {
 		return nil, nil
 	}
-	raw, err := ctx.ReadonlyState().Get(session.KeyPrefixTemp + "kroger_token")
-	token, ok := raw.(string)
-	if err != nil || !ok || strings.TrimSpace(token) == "" {
+	token := krogerToken(ctx.ReadonlyState())
+	if token == "" {
 		return nil, nil
 	}
 	parsed, err := url.Parse(k.endpoint)
@@ -91,26 +95,30 @@ func (k *Kroger) Tools(ctx agent.ReadonlyContext) ([]tool.Tool, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !k.nativeShopping {
-		return tools, nil
-	}
-	filtered := make([]tool.Tool, 0, len(tools))
+	readOnly := agentruntime.IsStateless(ctx)
+	offered := make([]tool.Tool, 0, len(tools))
 	for _, candidate := range tools {
-		if candidate != nil && nativeShoppingKrogerTool(candidate.Name()) {
-			filtered = append(filtered, candidate)
+		if candidate == nil {
+			continue
+		}
+		if writes, known := krogerTools[candidate.Name()]; known && (!writes || !readOnly) {
+			offered = append(offered, candidate)
 		}
 	}
-	return filtered, nil
+	return offered, nil
 }
 
-func nativeShoppingKrogerTool(name string) bool {
-	switch name {
-	case "search_products", "search_stores", "shop_for_items",
-		"create_shopping_list", "add_shopping_list_to_cart", "get_weekly_deals":
-		return true
-	default:
-		return false
-	}
+// krogerTools are the MCP tools the agent may use, and whether each changes
+// something. Suggestions get only the reads. Left out on purpose:
+// delete_shopping_list, because the agent archives so a removal can be undone;
+// manage_household, because joining, inviting and removing people belongs in
+// the app; and the meal-plan tools, which overlap set_meal_plan.
+var krogerTools = map[string]bool{
+	"search_products": false, "search_stores": false, "shop_for_items": false, "get_weekly_deals": false,
+	"get_shopping_list": false, "get_recipes": false, "get_households": false, "get_shopping_profile": false,
+	"create_shopping_list": true, "update_shopping_list": true, "save_recipe": true,
+	"update_inventory": true, "set_preferred_store": true, "record_order": true,
+	"add_shopping_list_to_cart": true,
 }
 
 type bearerTransport struct {
