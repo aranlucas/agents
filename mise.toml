@@ -3,4 +3,4 @@
 # only sets the minimum version.
 go = "latest"
 # Keep in sync with the golangci-lint version in .github/workflows.
-golangci-lint = "2.15.0"
+golangci-lint = "2.16.0"
