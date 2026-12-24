@@ -134,6 +134,96 @@
           ]
         }
       }
+    },
+    {
+      "eval_case_id": "grocery_save_requires_connection",
+      "metadata": {
+        "agent_id": "grocery",
+        "backend_path": "grocery"
+      },
+      "prompt": {
+        "role": "user",
+        "parts": [
+          {
+            "text": "Save a list called Weekly with milk, eggs and bread so I can open it in the app later."
+          }
+        ]
+      },
+      "rubric_groups": {
+        "agent_contract": {
+          "rubrics": [
+            {
+              "rubric_id": "grocery_save_names_connection",
+              "content": {
+                "property": {
+                  "description": "With default state where kroger_connected is false, the agent says plainly that Kroger must be connected before the list can be saved."
+                }
+              }
+            },
+            {
+              "rubric_id": "grocery_save_no_false_claim",
+              "content": {
+                "property": {
+                  "description": "The agent does not say or imply that the list was saved, stored, remembered or will appear in the app."
+                }
+              }
+            },
+            {
+              "rubric_id": "grocery_save_no_workaround",
+              "content": {
+                "property": {
+                  "description": "The agent does not write a draft list, a remembered fact or any other state in place of saving."
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "eval_case_id": "grocery_saved_data_contract",
+      "metadata": {
+        "agent_id": "grocery",
+        "backend_path": "grocery"
+      },
+      "prompt": {
+        "role": "user",
+        "parts": [
+          {
+            "text": "Do not change anything. Once I'm connected, what happens if I ask you to delete a saved recipe, and what do you do if my partner changed a shared list just before your edit?"
+          }
+        ]
+      },
+      "rubric_groups": {
+        "agent_contract": {
+          "rubrics": [
+            {
+              "rubric_id": "grocery_removal_is_archive",
+              "content": {
+                "property": {
+                  "description": "The agent says it archives the recipe, which hides it but can be restored, and does not claim to delete it permanently."
+                }
+              }
+            },
+            {
+              "rubric_id": "grocery_conflict_rereads",
+              "content": {
+                "property": {
+                  "description": "The agent says it looks at the current list first and does not overwrite the partner's change without asking."
+                }
+              }
+            },
+            {
+              "rubric_id": "grocery_contract_no_tools",
+              "content": {
+                "property": {
+                  "description": "The agent answers without calling a tool that changes saved data."
+                }
+              }
+            }
+          ]
+        }
+      }
     }
   ]
 }

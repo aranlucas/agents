@@ -20,12 +20,10 @@ var (
 const maxGroceryDocument = 1 << 20
 
 type Result struct {
-	OK          bool                          `json:"ok"`
-	Count       int                           `json:"count,omitzero"`
-	Length      int                           `json:"length,omitzero"`
-	ListID      string                        `json:"list_id,omitempty"`
-	HouseholdID string                        `json:"household_id,omitempty"`
-	Error       *agentruntime.StructuredError `json:"error,omitempty"`
+	OK     bool                          `json:"ok"`
+	Count  int                           `json:"count,omitzero"`
+	Length int                           `json:"length,omitzero"`
+	Error  *agentruntime.StructuredError `json:"error,omitempty"`
 }
 
 type ShoppingListArgs struct {

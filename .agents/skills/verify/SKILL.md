@@ -60,6 +60,8 @@ say() {
 
 4. Call the tool you changed through its agent, then break it: arguments the handler must reject (`end_date` before `start_date` gives `invalid_dates` and leaves saved state alone), a tool the agent lacks (`no_such_tool`), a provider failure (`{"status":500}` ends in `RUN_ERROR` with no provider detail), a second run on the same thread, and a body of `{bad` (400).
 
+Grocery saves need a grocery MCP server. Start one that speaks the real protocol with no real account behind it, such as the local Worker in grocery-shopping-mcp's verify skill, then run `serve` with `VERIFY_KROGER_MCP_URL` set to its URL and add `-H "X-Kroger-Access-Token: $(cat $OUT/alice-kroger.token)"` to the run. That token is signed by this harness, so a server that checks signatures needs a proxy that swaps in its own. Never point it at production.
+
 For startup or config changes, run the binary too. `APP_ENV=production` with `MODEL_BASE_URL` set must exit 1:
 
 ```sh
