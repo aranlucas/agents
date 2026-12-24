@@ -119,7 +119,7 @@ func TestVerifyServe(t *testing.T) {
 	}
 	env := map[string]string{
 		"APP_ENV": "development", "MODEL_BASE_URL": model.URL + "/v1",
-		"GROQ_API_KEY": "dummy-groq", "OPENROUTER_API_KEY": "dummy-openrouter",
+		"GROQ_API_KEY": "dummy-groq", "ZEROROUTER_API_KEY": "dummy-zerorouter",
 		"DATABASE_PATH": filepath.Join(dir, "agents.db"), "AUTH_AUDIENCE": authtest.Audience,
 	}
 	cfg, err := config.Load(func(key string) string { return env[key] })

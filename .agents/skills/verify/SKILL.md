@@ -63,14 +63,14 @@ say() {
 For startup or config changes, run the binary too. `APP_ENV=production` with `MODEL_BASE_URL` set must exit 1:
 
 ```sh
-go build -o bin/agents ./cmd/agents
-env -i HOME=$HOME PATH=$PATH APP_ENV=production MODEL_BASE_URL=http://127.0.0.1:9/v1 GROQ_API_KEY=x OPENROUTER_API_KEY=x DATABASE_PATH=$OUT/prod.db ./bin/agents; echo "exit $?"
+go build -o $OUT/agents ./cmd/agents
+env -i HOME=$HOME PATH=$PATH APP_ENV=production MODEL_BASE_URL=http://127.0.0.1:9/v1 GROQ_API_KEY=x ZEROROUTER_API_KEY=x DATABASE_PATH=$OUT/prod.db $OUT/agents; echo "exit $?"
 ```
 
 ## Clean up
 
 ```sh
-kill $GATEWAY; rm -f bin/agents
+kill $GATEWAY
 ```
 
 ## Report
