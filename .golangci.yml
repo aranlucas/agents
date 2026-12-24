@@ -1,4 +1,4 @@
-# Keep golangci-lint in sync with mise.toml and the `version: v2.15.0` pins in .github/workflows.
+# Keep golangci-lint in sync with mise.toml and the `version: v2.16.0` pins in .github/workflows.
 version: "2"
 
 linters:

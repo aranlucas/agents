@@ -3,7 +3,7 @@ module github.com/aranlucas/agents
 go 1.27.3
 
 require (
-	github.com/ag-ui-protocol/ag-ui/sdks/community/go v0.0.0-20261121175751-c31e1e819e3a
+	github.com/ag-ui-protocol/ag-ui/sdks/community/go v0.0.0-20261223021128-3e07a3de4f5c
 	github.com/getsentry/sentry-go v0.50.1
 	github.com/glebarez/go-sqlite v1.23.0
 	github.com/glebarez/sqlite v1.11.0
