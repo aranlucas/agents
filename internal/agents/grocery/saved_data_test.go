@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -35,6 +36,9 @@ type groceryServer struct {
 	recipe      map[string]any
 	pantry      []any
 	profileDown bool
+	// listings counts tools/list requests; the first failListings are refused.
+	listings     atomic.Int32
+	failListings int32
 }
 
 func newGroceryServer(t *testing.T) *groceryServer {
@@ -64,6 +68,14 @@ func newGroceryServer(t *testing.T) *groceryServer {
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "ok"}}, StructuredContent: output}, nil
 		})
 	}
+	server.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, request mcp.Request) (mcp.Result, error) {
+			if method == "tools/list" && fake.listings.Add(1) <= fake.failListings {
+				return nil, errors.New("tool listing unavailable")
+			}
+			return next(ctx, method, request)
+		}
+	})
 	httpServer := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{JSONResponse: true}))
 	t.Cleanup(httpServer.Close)
 	fake.url, fake.client = httpServer.URL, httpServer.Client()
@@ -226,6 +238,37 @@ func (m *scriptedModel) GenerateContent(_ context.Context, request *model.LLMReq
 
 func toolCall(name string, args map[string]any) []*genai.FunctionCall {
 	return []*genai.FunctionCall{{ID: "call-1", Name: name, Args: args}}
+}
+
+// Each listing is a network round trip the shopper waits for, and ADK asks for
+// the tools again before every model step.
+func TestGroceryToolsAreListedOncePerRun(t *testing.T) {
+	server := newGroceryServer(t)
+	calls := slices.Concat(toolCall("get_weekly_deals", nil), toolCall("get_shopping_list", nil), toolCall("update_inventory", nil))
+	for run := int32(1); run <= 2; run++ {
+		result := turn{server: server, connected: true, calls: calls}.run(t)
+		if len(result.responses) != len(calls) || !slices.Contains(result.tools(), "get_weekly_deals") {
+			t.Fatalf("run %d: responses = %v, last step's tools = %v", run, result.responses, result.tools())
+		}
+		// A later run lists again, so it sees the server's current tools.
+		if got := server.listings.Load(); got != run {
+			t.Fatalf("tools/list requests after run %d = %d, want one per run", run, got)
+		}
+	}
+}
+
+// The profile load lists the tools first and tolerates failure. Remembering
+// that failure would leave the rest of the run without grocery tools.
+func TestFailedGroceryToolListingIsRetried(t *testing.T) {
+	server := newGroceryServer(t)
+	server.failListings = 1
+	result := turn{server: server, connected: true, calls: toolCall("get_weekly_deals", nil)}.run(t)
+	if !slices.Contains(result.tools(), "get_weekly_deals") || !slices.Equal(server.calls, []string{"get_weekly_deals"}) {
+		t.Fatalf("tools = %v, server calls = %v", result.tools(), server.calls)
+	}
+	if got := server.listings.Load(); got != 2 {
+		t.Errorf("tools/list requests = %d, want the failure and one retry", got)
+	}
 }
 
 func TestSavedDataToolsFollowTheConnection(t *testing.T) {

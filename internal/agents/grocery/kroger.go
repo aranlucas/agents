@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/aranlucas/agents/internal/common"
 	"github.com/aranlucas/agents/internal/mcpruntime"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"golang.org/x/sync/semaphore"
 	"google.golang.org/adk/v2/agent"
 	"google.golang.org/adk/v2/session"
 	"google.golang.org/adk/v2/tool"
@@ -81,10 +83,18 @@ func (k *Kroger) Tools(ctx agent.ReadonlyContext) ([]tool.Tool, error) {
 	}
 	client.Transport = &bearerTransport{base: base, token: token, origin: parsed}
 	inner, err := mcpruntime.Toolset(ctx, "kroger:"+parsed.String()+":"+token, func() (tool.Toolset, error) {
-		return mcptoolset.New(mcptoolset.Config{
+		connection, err := mcptoolset.New(mcptoolset.Config{
 			Transport:        &mcp.StreamableClientTransport{Endpoint: parsed.String(), HTTPClient: &client, MaxRetries: 2, DisableStandaloneSSE: true},
 			MetadataProvider: mcpruntime.Metadata,
 		})
+		if err != nil {
+			return nil, err
+		}
+		closer, ok := connection.(io.Closer)
+		if !ok {
+			return nil, errors.New("grocery MCP toolset does not support cleanup")
+		}
+		return &runToolset{Toolset: connection, Closer: closer, mu: semaphore.NewWeighted(1)}, nil
 	})
 	if err != nil {
 		return nil, err
@@ -106,6 +116,33 @@ func (k *Kroger) Tools(ctx agent.ReadonlyContext) ([]tool.Tool, error) {
 		}
 	}
 	return offered, nil
+}
+
+// runToolset lists the server's tools once for the run and token that own its
+// connection. ADK asks for them before every model step, and each listing is a
+// network round trip.
+type runToolset struct {
+	tool.Toolset
+	io.Closer
+	mu     *semaphore.Weighted
+	listed bool
+	tools  []tool.Tool
+}
+
+// Tools remembers only a successful listing, so a failed one is retried.
+func (r *runToolset) Tools(ctx agent.ReadonlyContext) ([]tool.Tool, error) {
+	if err := r.mu.Acquire(ctx, 1); err != nil {
+		return nil, err
+	}
+	defer r.mu.Release(1)
+	if !r.listed {
+		tools, err := r.Toolset.Tools(ctx)
+		if err != nil {
+			return nil, err
+		}
+		r.tools, r.listed = tools, true
+	}
+	return slices.Clone(r.tools), nil
 }
 
 // krogerTools are the MCP tools the agent may use, and whether each changes
