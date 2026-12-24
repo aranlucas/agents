@@ -25,7 +25,7 @@ func newFakeModelServer(t *testing.T) (*httptest.Server, *atomic.Int32) {
 	requests := new(atomic.Int32)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
-		if r.Method != http.MethodPost || r.URL.Path != "/v1/chat/completions" || r.Header.Get("Authorization") != "Bearer dummy-zerorouter" || r.Header.Get("X-Zerorouter-Omit-Trace") != "1" {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/chat/completions" || r.Header.Get("Authorization") != "Bearer dummy-zerorouter" || r.Header.Get("X-Zerorouter-Omit-Trace") != "" {
 			t.Errorf("unexpected model request: %s %s", r.Method, r.URL.Path)
 			http.Error(w, "unexpected request", http.StatusBadRequest)
 			return
