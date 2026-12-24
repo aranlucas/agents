@@ -12,11 +12,11 @@ make dev
 
 Portless serves the gateway at `https://agents.localhost`; its first run may ask for `sudo`. Startup migrates `.data/agents.db` (override with `DATABASE_PATH`).
 
-`make dev` checks the variables in [.env.schema](.env.schema) with [Varlock](https://varlock.dev) and gets the keys from Infisical with `devsecrets` (set up in the homelab repo). Without `devsecrets`, run `NO_DEVSECRETS=true make dev` and put the keys in your environment or an ignored `.env.local`.
+`make dev` checks the variables in [.env.schema](.env.schema) with [Varlock](https://varlock.dev) and gets the keys from Infisical with Varlock's plugin, using a login in the macOS Keychain (set up in the homelab repo). Without that login, run `NO_INFISICAL=true make dev` and put the keys in your environment or an ignored `.env.local`.
 
 - Required: `APP_ENV`, `GROQ_API_KEY`, `ZEROROUTER_API_KEY`; in production also `AUTH_AUDIENCE` and `ALLOWED_ORIGINS`.
 - `TRVL_MCP_CLIENT_SECRET` enables the travel agent's search tools. Without it `/travel/health` reports degraded.
-- To run without paid keys, set `NO_DEVSECRETS=true`, use dummy values for both keys and point `MODEL_BASE_URL` at an OpenAI-compatible server on localhost. Startup refuses `MODEL_BASE_URL` in any other environment.
+- To run without paid keys, set `NO_INFISICAL=true`, use dummy values for both keys and point `MODEL_BASE_URL` at an OpenAI-compatible server on localhost. Startup refuses `MODEL_BASE_URL` in any other environment.
 
 ## Sign-in
 
