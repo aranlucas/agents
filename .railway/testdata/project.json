@@ -71,7 +71,7 @@
         "NVIDIA_NIM_API_KEY": {
           "type": "preserve"
         },
-        "OPENROUTER_API_KEY": {
+        "ZEROROUTER_API_KEY": {
           "type": "preserve"
         },
         "BRAVE_API_KEY": {

@@ -40,7 +40,7 @@ func runRecall(ctx context.Context, providers map[string]config.Provider, provid
 		return RecallReport{}, fmt.Errorf("unsupported recall strategy %q", strategy)
 	}
 	workload := providerpolicy.Grocery
-	if providerName == "openrouter" {
+	if providerName == "zerorouter" {
 		workload = providerpolicy.Travel
 	} else if providerName != "groq" {
 		return RecallReport{}, fmt.Errorf("unsupported recall provider %q", providerName)

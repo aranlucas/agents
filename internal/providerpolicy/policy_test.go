@@ -18,10 +18,10 @@ func TestAgentPolicies(t *testing.T) {
 		rpm       int
 		fallbacks []string
 	}{
-		{Fitness, "groq", groqResponsesModel, "", 30, []string{"openrouter"}},
-		{Grocery, "groq", groqResponsesModel, "", 20, []string{"openrouter"}},
-		{Travel, "openrouter", openRouterFreeModel, "", 20, []string{"groq"}},
-		{Wellness, "groq", groqResponsesModel, "", 30, []string{"openrouter"}},
+		{Fitness, "groq", groqResponsesModel, "", 30, []string{"zerorouter"}},
+		{Grocery, "groq", groqResponsesModel, "", 20, []string{"zerorouter"}},
+		{Travel, "zerorouter", zeroRouterModel, "", 20, []string{"groq"}},
+		{Wellness, "groq", groqResponsesModel, "", 30, []string{"zerorouter"}},
 	}
 	for _, test := range tests {
 		t.Run(string(test.workload), func(t *testing.T) {
@@ -48,7 +48,7 @@ func TestResolveRequiredFiltersFallbacksAndPreservesOrder(t *testing.T) {
 	}
 	providers := map[string]config.Provider{
 		"groq":       testProvider("groq"),
-		"openrouter": testProvider("openrouter"),
+		"zerorouter": testProvider("zerorouter"),
 	}
 	resolved, err := ResolveRequired(providers, policy)
 	if err != nil {
@@ -57,13 +57,13 @@ func TestResolveRequiredFiltersFallbacksAndPreservesOrder(t *testing.T) {
 	if resolved.Model != groqResponsesModel || resolved.RequestsPerMinute != 30 {
 		t.Fatalf("resolved policy = %#v", resolved)
 	}
-	if want := []string{"openrouter"}; !reflect.DeepEqual(resolved.Fallbacks, want) {
+	if want := []string{"zerorouter"}; !reflect.DeepEqual(resolved.Fallbacks, want) {
 		t.Fatalf("fallbacks = %v, want %v", resolved.Fallbacks, want)
 	}
 	if resolved.FirstContentTimeout <= 0 {
 		t.Fatal("primary has no deadline to give the configured fallback a turn")
 	}
-	delete(providers, "openrouter")
+	delete(providers, "zerorouter")
 	solo, err := ResolveRequired(providers, policy)
 	if err != nil || solo.FirstContentTimeout != 0 {
 		t.Fatalf("standalone provider deadline = %v, err = %v", solo.FirstContentTimeout, err)
@@ -81,7 +81,7 @@ func TestFallbackProvidersPreservesProductionFallbackModels(t *testing.T) {
 	t.Parallel()
 	providers := map[string]config.Provider{
 		"groq":       testProvider("groq"),
-		"openrouter": testProvider("openrouter"),
+		"zerorouter": testProvider("zerorouter"),
 		"nvidia":     testProvider("nvidia"),
 	}
 	configured := FallbackProviders(providers)
@@ -90,7 +90,7 @@ func TestFallbackProvidersPreservesProductionFallbackModels(t *testing.T) {
 		rpm   int
 	}{
 		"groq":       {groqResponsesModel, 30},
-		"openrouter": {openRouterFreeModel, 20},
+		"zerorouter": {zeroRouterModel, 20},
 		"nvidia":     {"", 0},
 	}
 	for name, want := range wants {
@@ -111,16 +111,16 @@ func TestResolveEvalPreservesSubstitutionOrderAndLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 	providers := map[string]config.Provider{
-		"openrouter": testProvider("openrouter"),
+		"zerorouter": testProvider("zerorouter"),
 	}
 	resolved, note, err := ResolveEval(providers, policy)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if resolved.Name != "openrouter" || resolved.Model != openRouterFreeModel || resolved.RequestsPerMinute != 30 {
+	if resolved.Name != "zerorouter" || resolved.Model != zeroRouterModel || resolved.RequestsPerMinute != 30 {
 		t.Fatalf("substitution = %#v", resolved)
 	}
-	if note != "groq unavailable locally; substituted openrouter/openrouter/free for eval" {
+	if note != "groq unavailable locally; substituted zerorouter/auto for eval" {
 		t.Fatalf("note = %q", note)
 	}
 
@@ -134,7 +134,7 @@ func TestResolveEvalPreservesSubstitutionOrderAndLimits(t *testing.T) {
 		t.Fatalf("empty-provider error = %v", err)
 	}
 
-	delete(providers, "openrouter")
+	delete(providers, "zerorouter")
 	delete(providers, "groq")
 	travelPolicy, err := Agent(Travel)
 	if err != nil {
@@ -142,7 +142,7 @@ func TestResolveEvalPreservesSubstitutionOrderAndLimits(t *testing.T) {
 	}
 	providers["groq"] = testProvider("groq")
 	resolved, note, err = ResolveEval(providers, travelPolicy)
-	if err != nil || note != "openrouter unavailable locally; substituted groq/openai/gpt-oss-120b for eval" || resolved.Name != "groq" || resolved.Model != groqResponsesModel {
+	if err != nil || note != "zerorouter unavailable locally; substituted groq/openai/gpt-oss-120b for eval" || resolved.Name != "groq" || resolved.Model != groqResponsesModel {
 		t.Fatalf("Groq eval resolution = %#v, %q, %v", resolved, note, err)
 	}
 }

@@ -370,7 +370,7 @@ func TestGenerateContentClassifiesProviderNotFound(t *testing.T) {
 	}))
 	defer server.Close()
 
-	_, errs := collect(New(testProvider("openrouter", server.URL), server.Client(), allowLimiter{}).GenerateContent(t.Context(), &model.LLMRequest{Contents: genai.Text("hello")}, false))
+	_, errs := collect(New(testProvider("zerorouter", server.URL), server.Client(), allowLimiter{}).GenerateContent(t.Context(), &model.LLMRequest{Contents: genai.Text("hello")}, false))
 	if len(errs) != 1 {
 		t.Fatalf("errors = %#v, want one", errs)
 	}
@@ -378,10 +378,10 @@ func TestGenerateContentClassifiesProviderNotFound(t *testing.T) {
 	if !ok {
 		t.Fatalf("error = %T, want ProviderError", errs[0])
 	}
-	if providerError.Provider != "openrouter" || providerError.Model != "test-model" || providerError.Status != http.StatusNotFound || providerError.Kind != ProviderErrorNotFound || !providerError.Retryable {
+	if providerError.Provider != "zerorouter" || providerError.Model != "test-model" || providerError.Status != http.StatusNotFound || providerError.Kind != ProviderErrorNotFound || !providerError.Retryable {
 		t.Fatalf("provider error = %#v", providerError)
 	}
-	if got := providerError.Error(); got != "provider openrouter could not find model test-model (HTTP 404)" {
+	if got := providerError.Error(); got != "provider zerorouter could not find model test-model (HTTP 404)" {
 		t.Fatalf("error text = %q", got)
 	}
 }
@@ -564,7 +564,7 @@ func TestGenerateContentRequestsNoReasoning(t *testing.T) {
 		writeJSON(w, textResponse("hello"))
 	}))
 	defer server.Close()
-	provider := testProvider("openrouter", server.URL)
+	provider := testProvider("zerorouter", server.URL)
 	provider.ReasoningEffort = "none"
 	responses, errs := collect(New(provider, server.Client(), allowLimiter{}).GenerateContent(t.Context(), &model.LLMRequest{Contents: genai.Text("hello")}, false))
 	if len(errs) != 0 || len(responses) != 1 {

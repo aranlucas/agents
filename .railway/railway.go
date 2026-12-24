@@ -51,7 +51,7 @@ func Railway() railway.Project {
 			"GROQ_API_KEY":       railway.Preserve(),
 			"MISTRAL_API_KEY":    railway.Preserve(),
 			"NVIDIA_NIM_API_KEY": railway.Preserve(),
-			"OPENROUTER_API_KEY": railway.Preserve(),
+			"ZEROROUTER_API_KEY": railway.Preserve(),
 
 			// Agent-specific credentials.
 			"BRAVE_API_KEY":          railway.Preserve(),

@@ -61,7 +61,7 @@ func main() {
 	flag.StringVar(&agentsFlag, "agents", "all", "comma-separated agent names, or 'all'")
 	flag.StringVar(&caseFlag, "case", "all", "one eval case id, or 'all'")
 	flag.BoolVar(&recallFlag, "recall", false, "run the live multi-turn compaction recall evaluation")
-	flag.StringVar(&recallProvider, "recall-provider", "groq", "recall provider: groq or openrouter")
+	flag.StringVar(&recallProvider, "recall-provider", "groq", "recall provider: groq or zerorouter")
 	flag.StringVar(&recallStrategy, "recall-strategy", "sliding", "recall compaction strategy: sliding or rolling")
 	flag.Parse()
 	if recallFlag {
