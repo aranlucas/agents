@@ -7,4 +7,4 @@ Saved lists, recipes, pantry, equipment, preferred store, recorded orders and ho
 - An edit that could replace someone's work must carry the version the agent read, for personal lists too. When an edit fails, the gateway rereads the record and returns it with the error.
 - `shopping_profile` in the state is a copy of the account's profile, loaded before each run and after each change. The app's list screen uses its pantry. It is empty without a connection.
 
-Lists, recipes, households, pantry items, orders and preferred stores saved in the gateway before December 2026 were not copied to the server, and no agent reads them.
+Nothing saved in the gateway before December 2026 was copied to the server. Migration `012` drops the old lists, recipes and households. The old pantry, equipment, order and preferred-store rows remain, but no agent reads them.
