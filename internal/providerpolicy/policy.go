@@ -21,8 +21,8 @@ const (
 	Travel   Workload = "travel"
 	Wellness Workload = "wellness"
 
-	groqResponsesModel  = "openai/gpt-oss-120b"
-	openRouterFreeModel = "openrouter/free"
+	groqResponsesModel = "openai/gpt-oss-120b"
+	zeroRouterModel    = "auto"
 )
 
 // Policy is one OpenAI-compatible provider selection. Fallbacks are ordered
@@ -46,11 +46,11 @@ func Agent(workload Workload) (Policy, error) {
 	case Grocery:
 		return Policy{
 			Provider: "groq", Model: groqResponsesModel, RequestsPerMinute: 20,
-			Fallbacks:              []string{"openrouter"},
+			Fallbacks:              []string{"zerorouter"},
 			missingProviderMessage: "GROQ_API_KEY is required to configure the grocery agent",
 		}, nil
 	case Travel:
-		return openRouterLight("OPENROUTER_API_KEY is required to configure the travel agent", "groq"), nil
+		return zeroRouterStandard("ZEROROUTER_API_KEY is required to configure the travel agent", "groq"), nil
 	case Wellness:
 		return groqStandard("GROQ_API_KEY is required to configure the wellness agent"), nil
 	default:
@@ -103,9 +103,9 @@ func FallbackProviders(providers map[string]config.Provider) map[string]config.P
 		provider.Model, provider.RequestsPerMinute = groqResponsesModel, 30
 		result["groq"] = provider
 	}
-	if provider, ok := result["openrouter"]; ok {
-		provider.Model, provider.RequestsPerMinute = openRouterFreeModel, 20
-		result["openrouter"] = provider
+	if provider, ok := result["zerorouter"]; ok {
+		provider.Model, provider.RequestsPerMinute = zeroRouterModel, 20
+		result["zerorouter"] = provider
 	}
 	return result
 }
@@ -120,7 +120,7 @@ func ResolveEval(providers map[string]config.Provider, policy Policy) (config.Pr
 		provider.RequestsPerMinute = policy.RequestsPerMinute
 		return provider, "", nil
 	}
-	for _, name := range []string{"openrouter", "groq"} {
+	for _, name := range []string{"zerorouter", "groq"} {
 		if name == policy.Provider {
 			continue
 		}
@@ -136,9 +136,9 @@ func ResolveEval(providers map[string]config.Provider, policy Policy) (config.Pr
 	return config.Provider{}, "", errors.New("no provider available to substitute for " + policy.Provider)
 }
 
-func openRouterLight(missingProviderMessage string, fallbacks ...string) Policy {
+func zeroRouterStandard(missingProviderMessage string, fallbacks ...string) Policy {
 	return Policy{
-		Provider: "openrouter", Model: openRouterFreeModel, RequestsPerMinute: 20,
+		Provider: "zerorouter", Model: zeroRouterModel, RequestsPerMinute: 20,
 		Fallbacks: append([]string(nil), fallbacks...), missingProviderMessage: missingProviderMessage,
 	}
 }
@@ -146,7 +146,7 @@ func openRouterLight(missingProviderMessage string, fallbacks ...string) Policy 
 func groqStandard(missingProviderMessage string) Policy {
 	return Policy{
 		Provider: "groq", Model: groqResponsesModel, RequestsPerMinute: 30,
-		Fallbacks: []string{"openrouter"}, missingProviderMessage: missingProviderMessage,
+		Fallbacks: []string{"zerorouter"}, missingProviderMessage: missingProviderMessage,
 	}
 }
 
@@ -165,8 +165,8 @@ func configuredFallbacks(providers map[string]config.Provider, fallbacks []strin
 
 func evalDefaultModel(provider string) string {
 	switch provider {
-	case "openrouter":
-		return openRouterFreeModel
+	case "zerorouter":
+		return zeroRouterModel
 	case "groq":
 		return groqResponsesModel
 	default:

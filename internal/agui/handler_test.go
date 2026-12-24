@@ -603,7 +603,7 @@ func TestHandlerTurnsADKResponseErrorIntoSanitizedTerminalRunError(t *testing.T)
 
 func TestHandlerCapturesActionableProviderFailure(t *testing.T) {
 	providerError := &fakeProviderError{
-		metadata: providererrors.Metadata{Provider: "openrouter", Model: "openrouter/free", Status: http.StatusNotFound, Kind: providererrors.NotFound},
+		metadata: providererrors.Metadata{Provider: "zerorouter", Model: "auto", Status: http.StatusNotFound, Kind: providererrors.NotFound},
 	}
 	h := newTestGateway(t, &fakeErrorModel{err: providerError}, &fakeIDs{})
 	body := `{
@@ -629,12 +629,12 @@ func TestHandlerCapturesActionableProviderFailure(t *testing.T) {
 		t.Fatalf("captured events = %d, want one", len(transport.events))
 	}
 	event := transport.events[0]
-	if event.Tags["error.code"] != "provider_not_found" || event.Tags["provider.name"] != "openrouter" ||
-		event.Tags["provider.model"] != "openrouter/free" || event.Tags["provider.status_code"] != "404" {
+	if event.Tags["error.code"] != "provider_not_found" || event.Tags["provider.name"] != "zerorouter" ||
+		event.Tags["provider.model"] != "auto" || event.Tags["provider.status_code"] != "404" {
 		t.Fatalf("captured tags = %#v", event.Tags)
 	}
 	wantFingerprint := []string{
-		"agent.run", "resume", "provider", "openrouter", "openrouter/free", "not_found", "404",
+		"agent.run", "resume", "provider", "zerorouter", "auto", "not_found", "404",
 	}
 	if !reflect.DeepEqual(event.Fingerprint, wantFingerprint) {
 		t.Fatalf("fingerprint = %#v, want %#v", event.Fingerprint, wantFingerprint)

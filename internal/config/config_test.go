@@ -36,7 +36,7 @@ func TestProviderAPIsAreSharedByGatewayAndEval(t *testing.T) {
 	providers := LoadProviders(func(string) string { return "fixture-key" })
 	for name, api := range map[string]ModelAPI{
 		"groq": ResponsesAPI, "nvidia": ChatCompletionsAPI,
-		"mistral": ChatCompletionsAPI, "openrouter": ChatCompletionsAPI,
+		"mistral": ChatCompletionsAPI, "zerorouter": ChatCompletionsAPI,
 	} {
 		if providers[name].API != api {
 			t.Errorf("%s API = %q, want %q", name, providers[name].API, api)
@@ -295,7 +295,7 @@ func TestModelBaseURLIsDevelopmentOnly(t *testing.T) {
 	load := func(environment, baseURL string) (Config, error) {
 		env := map[string]string{
 			"APP_ENV": environment, "MODEL_BASE_URL": baseURL,
-			"GROQ_API_KEY": "dummy", "OPENROUTER_API_KEY": "dummy",
+			"GROQ_API_KEY": "dummy", "ZEROROUTER_API_KEY": "dummy",
 			"ALLOWED_ORIGINS": "https://app.example.com", "AUTH_AUDIENCE": "https://agents.example.com",
 		}
 		return Load(func(key string) string { return env[key] })

@@ -25,7 +25,7 @@ func newFakeModelServer(t *testing.T) (*httptest.Server, *atomic.Int32) {
 	requests := new(atomic.Int32)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
-		if r.Method != http.MethodPost || r.URL.Path != "/v1/chat/completions" || r.Header.Get("Authorization") != "Bearer dummy-openrouter" {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/chat/completions" || r.Header.Get("Authorization") != "Bearer dummy-zerorouter" || r.Header.Get("X-Zerorouter-Omit-Trace") != "1" {
 			t.Errorf("unexpected model request: %s %s", r.Method, r.URL.Path)
 			http.Error(w, "unexpected request", http.StatusBadRequest)
 			return
@@ -71,7 +71,7 @@ func TestGatewayCompletesToolCallConversation(t *testing.T) {
 	}
 	env := map[string]string{
 		"APP_ENV": "development", "MODEL_BASE_URL": model.URL + "/v1",
-		"GROQ_API_KEY": "dummy-groq", "OPENROUTER_API_KEY": "dummy-openrouter",
+		"GROQ_API_KEY": "dummy-groq", "ZEROROUTER_API_KEY": "dummy-zerorouter",
 		"DATABASE_PATH": filepath.Join(t.TempDir(), "agents.db"), "AUTH_AUDIENCE": authtest.Audience,
 	}
 	cfg, err := config.Load(func(key string) string { return env[key] })

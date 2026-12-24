@@ -162,6 +162,10 @@ func newModel(providers []config.Provider, httpClient *http.Client, limiter Limi
 			}
 			options = append(options, option.WithJSONSet(field, p.ReasoningEffort))
 		}
+		if p.Name == "zerorouter" {
+			// ZeroRouter stores whole conversations by default. Keep only request metadata.
+			options = append(options, option.WithHeader("x-zerorouter-omit-trace", "1"))
+		}
 		llm, err := openaimodel.NewModel(context.Background(), p.Model, &openaimodel.ClientConfig{
 			API:        api,
 			APIKey:     p.APIKey,

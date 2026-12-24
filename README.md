@@ -12,7 +12,7 @@ make dev
 
 `make dev` runs through [Varlock](https://varlock.dev), which checks the variables in [.env.schema](.env.schema) and gets the keys from Infisical with `devsecrets` (set up in the homelab repo). Without `devsecrets`, run `NO_DEVSECRETS=true make dev` and put the keys in your environment or an ignored `.env.local`.
 
-Startup needs `APP_ENV`, `GROQ_API_KEY`, and `OPENROUTER_API_KEY`; production also requires `AUTH_AUDIENCE` and `ALLOWED_ORIGINS`. `TRVL_MCP_CLIENT_SECRET` enables the travel agent's TRVL search tools. Everything else in the schema is optional.
+Startup needs `APP_ENV`, `GROQ_API_KEY`, and `ZEROROUTER_API_KEY`; production also requires `AUTH_AUDIENCE` and `ALLOWED_ORIGINS`. `TRVL_MCP_CLIENT_SECRET` enables the travel agent's TRVL search tools. Everything else in the schema is optional.
 
 To run without paid keys, set `NO_DEVSECRETS=true`, dummy values for both keys, and `MODEL_BASE_URL` to an OpenAI-compatible server on localhost. Every provider then uses that server: travel calls `/chat/completions`, the other agents `/responses`. Startup refuses `MODEL_BASE_URL` in any other environment.
 

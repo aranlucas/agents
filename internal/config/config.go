@@ -50,7 +50,7 @@ var Keys = []Key{
 	{Name: "GROQ_API_KEY", Railway: true},
 	{Name: "MISTRAL_API_KEY", Railway: true},
 	{Name: "NVIDIA_NIM_API_KEY", Railway: true},
-	{Name: "OPENROUTER_API_KEY", Railway: true},
+	{Name: "ZEROROUTER_API_KEY", Railway: true},
 	{Name: "MODEL_BASE_URL"},
 	{Name: "BRAVE_API_KEY", Railway: true},
 	{Name: "KROGER_MCP_URL"},
@@ -162,7 +162,7 @@ var providerEnvs = []providerEnv{
 	{name: "groq", key: "GROQ_API_KEY", baseURL: "https://api.groq.com/openai/v1", api: ResponsesAPI},
 	{name: "nvidia", key: "NVIDIA_NIM_API_KEY", baseURL: "https://integrate.api.nvidia.com/v1", api: ChatCompletionsAPI},
 	{name: "mistral", key: "MISTRAL_API_KEY", baseURL: "https://api.mistral.ai/v1", api: ChatCompletionsAPI},
-	{name: "openrouter", key: "OPENROUTER_API_KEY", baseURL: "https://openrouter.ai/api/v1", api: ChatCompletionsAPI},
+	{name: "zerorouter", key: "ZEROROUTER_API_KEY", baseURL: "https://zerorouter.fly.dev/v1", api: ChatCompletionsAPI},
 }
 
 // Load reads and validates the gateway's configuration. Production requires
