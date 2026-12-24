@@ -5,6 +5,7 @@ Features for the mobile apps, in order. Each line says what you can do once it s
 ## Now
 
 - **Delete a conversation:** remove a thread from the app, along with its saved state, artifacts and pending tool calls. The gateway side is done (`DELETE /threads/{threadId}` with `agentId` in the JSON body); the apps still need a list and a delete button.
+- **See what the agents remember:** review and remove saved facts on a settings screen. All four agents already share facts and can list or forget them in chat; the apps need the screen, and the gateway a way to serve it.
 
 ## Next
 

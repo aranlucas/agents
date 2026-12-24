@@ -24,6 +24,7 @@ import (
 	"github.com/aranlucas/agents/internal/common"
 	"github.com/aranlucas/agents/internal/config"
 	"github.com/aranlucas/agents/internal/observability"
+	"github.com/aranlucas/agents/internal/userfacts"
 
 	"github.com/joho/godotenv"
 	"google.golang.org/adk/v2/artifact"
@@ -440,7 +441,11 @@ func compose(ctx context.Context, cfg config.Config, keys *auth.KeySet, startup 
 	}()
 	startup.mark("database")
 
-	specialists, err := app.BuildSpecialists(ctx, rt, agui.NewAGUIToolset(rt.Pending))
+	facts, err := userfacts.NewToolset(rt.Facts, rt.Sessions, time.Now)
+	if err != nil {
+		return nil, nil, fmt.Errorf("build shared fact tools: %w", err)
+	}
+	specialists, err := app.BuildSpecialists(ctx, rt, agui.NewAGUIToolset(rt.Pending), facts)
 	if err != nil {
 		return nil, nil, err
 	}

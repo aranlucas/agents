@@ -191,7 +191,9 @@ func (h *ADKHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// suggestions have no active-run replay path, so cancel them with the request
 	// instead of spending provider work after their only client disconnects.
 	executionCtx := r.Context()
-	if !h.stateless {
+	if h.stateless {
+		executionCtx = agentruntime.WithStateless(executionCtx)
+	} else {
 		executionCtx = context.WithoutCancel(executionCtx)
 	}
 	ctx, cancel := context.WithTimeout(executionCtx, entry.Timeout)

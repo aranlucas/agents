@@ -26,6 +26,12 @@ Run one gateway replica per SQLite volume. Live replay and stop requests use pro
 
 The gateway forwards text as it arrives. Set `AGUI_STREAM_SMOOTHING=true` locally to restore paced chunks. With a configured fallback, the primary gets 30 seconds to produce text or a tool call. Once output starts, the gateway never switches providers mid-answer.
 
+## Shared facts
+
+Tell one agent something lasting, such as "remember I'm allergic to shellfish" or "we're away 3-9 March", and the other three know it too. Ask any agent what it remembers about you, or to forget something, whichever agent saved it.
+
+Facts are rows in `user_facts` keyed like all other user data, so they outlive the conversation they came from. A person has at most 30, each up to 200 characters, and an optional last day after which the fact stops applying. An agent must quote the person's own message to save one. Saved facts are added to each model request as a user-role data message, never to the system instruction or the conversation history. Suggestions read them but cannot save or forget them, and anonymous callers have none. The tools and prompts are in [internal/userfacts](internal/userfacts).
+
 ## Sign-in
 
 The apps sign people in with the shared auth ([sidequest-labs/auth](https://github.com/sidequest-labs/auth), `https://auth.aranlucas.workers.dev`) and call the gateway with its access tokens. Every route except health, capabilities and public agents needs `Authorization: Bearer <token>`, where the token is a JWT the shared auth issued for this gateway's resource: the gateway checks its signature against the shared auth's JWKS, `iss` (`AUTH_ISSUER`, pinned to https://auth.aranlucas.workers.dev/api/auth), `aud` (`AUTH_AUDIENCE`), `exp`, and the `agents:access` scope. Rows belong to the token's `sub`, the shared-auth user ID. In development `AUTH_AUDIENCE` defaults to the development gateway, `https://agents-gateway-development.up.railway.app`.

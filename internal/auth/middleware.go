@@ -17,6 +17,12 @@ func FromContext(ctx context.Context) (Identity, bool) {
 	return identity, ok
 }
 
+// IsAnonymous reports whether userID belongs to a caller without a verified
+// identity. The verifier rejects tokens whose subject looks like one.
+func IsAnonymous(userID string) bool {
+	return userID == "" || userID == "anonymous" || strings.HasPrefix(userID, "anon:")
+}
+
 // RequireIdentity protects every route except explicitly public paths. Entries
 // ending in * are prefix matches, used for runtime paths whose final segment is
 // a caller-supplied thread ID. A verifier is optional so construction can fail
