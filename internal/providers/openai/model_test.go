@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/aranlucas/agents/internal/config"
@@ -498,29 +499,31 @@ func TestFirstContentTimeoutFallsBackWithoutLeakingReasoning(t *testing.T) {
 func TestFirstContentDeadlineStopsAfterTextOrTool(t *testing.T) {
 	for _, part := range []*genai.Part{{Text: "hello"}, {FunctionCall: &genai.FunctionCall{Name: "lookup"}}} {
 		t.Run(fmt.Sprint("tool=", part.FunctionCall != nil), func(t *testing.T) {
-			provider := testProvider("primary", "https://example.invalid")
-			provider.FirstContentTimeout = 100 * time.Millisecond
-			adapter := New(provider, nil, allowLimiter{})
-			adapter.providers[0].model = scriptedModel(func(ctx context.Context) iter.Seq2[*model.LLMResponse, error] {
-				return func(yield func(*model.LLMResponse, error) bool) {
-					if !yield(&model.LLMResponse{Content: &genai.Content{Parts: []*genai.Part{{Text: "thinking", Thought: true}}}}, nil) {
-						return
+			synctest.Test(t, func(t *testing.T) {
+				provider := testProvider("primary", "https://example.invalid")
+				provider.FirstContentTimeout = 100 * time.Millisecond
+				adapter := New(provider, nil, allowLimiter{})
+				adapter.providers[0].model = scriptedModel(func(ctx context.Context) iter.Seq2[*model.LLMResponse, error] {
+					return func(yield func(*model.LLMResponse, error) bool) {
+						if !yield(&model.LLMResponse{Content: &genai.Content{Parts: []*genai.Part{{Text: "thinking", Thought: true}}}}, nil) {
+							return
+						}
+						if !yield(&model.LLMResponse{Content: &genai.Content{Parts: []*genai.Part{part}}}, nil) {
+							return
+						}
+						select {
+						case <-ctx.Done():
+							yield(nil, ctx.Err())
+						case <-time.After(2 * provider.FirstContentTimeout):
+							yield(&model.LLMResponse{TurnComplete: true}, nil)
+						}
 					}
-					if !yield(&model.LLMResponse{Content: &genai.Content{Parts: []*genai.Part{part}}}, nil) {
-						return
-					}
-					select {
-					case <-ctx.Done():
-						yield(nil, ctx.Err())
-					case <-time.After(2 * provider.FirstContentTimeout):
-						yield(&model.LLMResponse{TurnComplete: true}, nil)
-					}
+				})
+				responses, errs := collect(adapter.GenerateContent(t.Context(), &model.LLMRequest{Contents: genai.Text("hello")}, true))
+				if len(errs) != 0 || len(responses) != 3 || !responses[2].TurnComplete {
+					t.Fatalf("responses/errors = %#v/%v", responses, errs)
 				}
 			})
-			responses, errs := collect(adapter.GenerateContent(t.Context(), &model.LLMRequest{Contents: genai.Text("hello")}, true))
-			if len(errs) != 0 || len(responses) != 3 || !responses[2].TurnComplete {
-				t.Fatalf("responses/errors = %#v/%v", responses, errs)
-			}
 		})
 	}
 }

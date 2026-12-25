@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-func TestSearchCapsResultsAndNeverLeaksKey(t *testing.T) {
+func TestSearchCapsResults(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
 		if request.Header.Get("X-Subscription-Token") != "brave-secret" {
 			t.Fatal("missing Brave key")
@@ -27,9 +27,6 @@ func TestSearchCapsResultsAndNeverLeaksKey(t *testing.T) {
 	results, err := search.Search(context.Background(), "pediatric dentistry", 99)
 	if err != nil || len(results) != 2 {
 		t.Fatalf("Search() = %#v, %v", results, err)
-	}
-	if strings.Contains(fmt.Sprint(err), "brave-secret") {
-		t.Fatal("secret leaked")
 	}
 }
 
