@@ -193,3 +193,10 @@ func TestToolResultContentValidatesEveryResultBeforeBatchClaim(t *testing.T) {
 		t.Fatalf("pending calls after malformed second result = %d, want 2", remaining)
 	}
 }
+
+func TestDecodeRunInputErrorHoldsNoStateKey(t *testing.T) {
+	_, err := decodeRunInput(strings.NewReader(`{"threadId":"t","runId":"r","state":{"allergic to kiwi":1,"allergic to kiwi":2}}`))
+	if !errors.Is(err, ErrInvalidRunInput) || strings.Contains(err.Error(), "kiwi") {
+		t.Fatalf("error = %v", err)
+	}
+}

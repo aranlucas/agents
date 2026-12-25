@@ -159,12 +159,19 @@ func AddDay(ctx agent.Context, input AddDayArgs) (Result, error) {
 
 func addDay(state *TravelState, input AddDayArgs) (Result, error) {
 	theme, plan := strings.TrimSpace(input.Theme), strings.TrimSpace(input.Plan)
-	if input.DayNumber < 1 || input.DayNumber > 365 || theme == "" || len(theme) > 200 || len(plan) > 100_000 {
+	if input.DayNumber < 1 || input.DayNumber > 365 || theme == "" || len(theme) > 200 || strings.ContainsAny(theme, "\r\n") || len(plan) > 100_000 {
 		return travelFailure("invalid_day", "day number, theme, or plan is outside the allowed bounds"), nil
 	}
 	block := fmt.Sprintf("## Day %d: %s\n\n%s", input.DayNumber, theme, plan)
 	if err := validateItinerary(block); err != nil {
 		return travelFailure("invalid_day", err.Error()), nil
+	}
+	// A second heading could repeat a saved day, and a duplicate day makes every
+	// later edit of the itinerary fail.
+	for line := range strings.SplitSeq(plan, "\n") {
+		if dayHeadingPattern.MatchString(strings.TrimSpace(line)) {
+			return travelFailure("invalid_day", "plan must cover one day; call add_day once for each day"), nil
+		}
 	}
 	updated, err := replaceOrAppendDay(state.Itinerary, input.DayNumber, block)
 	if err != nil || len(updated) > maxTravelDocument {
