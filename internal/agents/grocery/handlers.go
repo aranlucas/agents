@@ -60,20 +60,43 @@ type ReadyArgs struct {
 }
 
 func SetShoppingList(ctx agent.Context, input ShoppingListArgs) (Result, error) {
+	state := readState(ctx.State())
+	result, err := setShoppingList(&state, input)
+	if err != nil || !result.OK {
+		return result, err
+	}
+	if err := ctx.State().Set("shopping_list", state.ShoppingList); err != nil {
+		return Result{}, err
+	}
+	if err := ctx.State().Set("list_title", state.ListTitle); err != nil {
+		return Result{}, err
+	}
+	if err := ctx.State().Set("product_matches", state.ProductMatches); err != nil {
+		return Result{}, err
+	}
+	if err := ctx.State().Set("status", state.Status); err != nil {
+		return Result{}, err
+	}
+	return result, nil
+}
+
+func setShoppingList(state *GroceryState, input ShoppingListArgs) (Result, error) {
 	title := strings.TrimSpace(input.Title)
 	if len(title) > 120 {
 		return groceryFailure("invalid_list_title", "the shopping-list title cannot exceed 120 characters"), nil
 	}
-	if err := ctx.State().Set("shopping_list", input.Items); err != nil {
-		return Result{}, err
+	// A null list from the model must still reach the app as an array.
+	items := make([]string, 0, len(input.Items))
+	for _, item := range input.Items {
+		item = strings.TrimSpace(item)
+		if item == "" {
+			return groceryFailure("invalid_list_item", "every shopping-list item must name something to buy"), nil
+		}
+		items = append(items, item)
 	}
-	if err := ctx.State().Set("list_title", title); err != nil {
-		return Result{}, err
-	}
-	if err := ctx.State().Set("product_matches", []ProductMatch{}); err != nil {
-		return Result{}, err
-	}
-	return Result{OK: true, Count: len(input.Items)}, nil
+	// Changed items need a new review, so a list marked ready is a draft again.
+	state.ShoppingList, state.ListTitle, state.ProductMatches, state.Status = items, title, []ProductMatch{}, StatusPlanning
+	return Result{OK: true, Count: len(items)}, nil
 }
 
 func SetRecipe(ctx agent.Context, input RecipeArgs) (Result, error) {

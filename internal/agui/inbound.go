@@ -32,7 +32,10 @@ func decodeRunInput(body io.Reader) (*types.RunAgentInput, error) {
 		return nil, fmt.Errorf("%w: request body exceeds %d bytes", ErrInvalidRunInput, maxRunInputBytes)
 	}
 	var input types.RunAgentInput
-	if err := json.Unmarshal(payload, &input); err != nil {
+	if err := json.Unmarshal(payload, &input); errors.Is(err, jsontext.ErrDuplicateName) {
+		// That error names the member, which can be user content, and it is logged.
+		return nil, fmt.Errorf("%w: %w", ErrInvalidRunInput, jsontext.ErrDuplicateName)
+	} else if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrInvalidRunInput, err)
 	}
 	// RunAgentInput intentionally leaves forwardedProps open-ended. Preserve
