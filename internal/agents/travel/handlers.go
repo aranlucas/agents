@@ -166,6 +166,13 @@ func addDay(state *TravelState, input AddDayArgs) (Result, error) {
 	if err := validateItinerary(block); err != nil {
 		return travelFailure("invalid_day", err.Error()), nil
 	}
+	// A second heading could repeat a saved day, and a duplicate day makes every
+	// later edit of the itinerary fail.
+	for line := range strings.SplitSeq(plan, "\n") {
+		if dayHeadingPattern.MatchString(strings.TrimSpace(line)) {
+			return travelFailure("invalid_day", "plan must cover one day; call add_day once for each day"), nil
+		}
+	}
 	updated, err := replaceOrAppendDay(state.Itinerary, input.DayNumber, block)
 	if err != nil || len(updated) > maxTravelDocument {
 		return travelFailure("itinerary_too_large", "updated itinerary exceeds the allowed size"), nil

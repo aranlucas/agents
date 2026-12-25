@@ -62,6 +62,20 @@ func TestAddDayReplacesExistingDayInsteadOfDuplicatingIt(t *testing.T) {
 	}
 }
 
+func TestAddDayRejectsPlanWithAnotherDayHeadingTransactionally(t *testing.T) {
+	state := Defaults()
+	_, _ = writeItinerary(&state, WriteItineraryArgs{Body: "## Day 1: Old town\n\n- 09:00 — Coffee\n\n## Day 3: Beach\n\n- 10:00 — Swim"})
+	before := state.Itinerary
+	result, err := addDay(&state, AddDayArgs{DayNumber: 2, Theme: "Museum", Plan: "- 10:00 — Art\n## Day 3: Again\n- 11:00 — Lunch"})
+	if err != nil || result.OK || result.Error == nil || result.Error.Code != "invalid_day" || state.Itinerary != before {
+		t.Fatalf("result/itinerary/error = %#v / %q / %v", result, state.Itinerary, err)
+	}
+	// The saved itinerary must stay editable.
+	if later, err := addDay(&state, AddDayArgs{DayNumber: 4, Theme: "Home", Plan: "- 08:00 — Train"}); err != nil || !later.OK {
+		t.Fatalf("later day result/error = %#v / %v", later, err)
+	}
+}
+
 func TestStringInterestsAreRejected(t *testing.T) {
 	state := StateDefaults()
 	state["interests"] = "food, museums"
