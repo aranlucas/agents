@@ -65,7 +65,7 @@ func (r *CopilotKitRuntime) listThreads(w http.ResponseWriter, request *http.Req
 	for _, agent := range agents {
 		listed, err := r.runner.listThreads(request.Context(), agent, identity)
 		if err != nil {
-			log.Printf("CopilotKit threads: list failed for agent=%s user=%s: %v", agent.id, identity.UserID, err)
+			log.Printf("CopilotKit threads: list failed for agent=%s: %v", agent.id, err)
 			writeJSONError(w, http.StatusInternalServerError, "threads_unavailable")
 			return
 		}
@@ -117,7 +117,7 @@ func (r *CopilotKitRuntime) deleteThread(w http.ResponseWriter, request *http.Re
 	defer cancel()
 	existed, err := r.runner.deleteThread(ctx, agent, identity, threadID)
 	if err != nil {
-		log.Printf("CopilotKit threads: delete failed for agent=%s thread=%s user=%s: %v", agent.id, threadID, identity.UserID, err)
+		log.Printf("CopilotKit threads: delete failed for agent=%s thread=%s: %v", agent.id, threadID, err)
 		writeJSONError(w, http.StatusInternalServerError, "thread_delete_failed")
 		return
 	}

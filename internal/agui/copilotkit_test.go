@@ -7,8 +7,10 @@ import (
 	"errors"
 	"io"
 	"iter"
+	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -226,6 +228,24 @@ func TestCopilotKitRuntimeListsD1BackedThreads(t *testing.T) {
 	}
 	if _, leaked := byID["thread-private"]; leaked {
 		t.Fatal("another user's thread was returned")
+	}
+}
+
+func TestThreadListFailureLogsNoUserID(t *testing.T) {
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	runtime := testCopilotKitRuntimeWithSessions(t, &fakeReasoningModel{}, &erroringSessionService{err: errors.New("database is down")})
+	mux := http.NewServeMux()
+	runtime.Register(mux)
+	handler := auth.RequireIdentity(map[string]bool{}, mux, runtimeTestVerifier{})
+	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/threads?agentId=resume", nil)
+	request.Header.Set("Authorization", "Bearer test")
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusInternalServerError || !strings.Contains(logged.String(), "database is down") || strings.Contains(logged.String(), "user-123") {
+		t.Fatalf("status=%d log=%q", recorder.Code, logged.String())
 	}
 }
 

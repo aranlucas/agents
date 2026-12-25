@@ -216,6 +216,8 @@ func (d *DB) gorm() (*gorm.DB, error) {
 			SlowThreshold:             time.Second,
 			LogLevel:                  logger.Warn,
 			IgnoreRecordNotFoundError: true,
+			// Failed and slow statements are logged; their values hold user IDs and state.
+			ParameterizedQueries: true,
 		}),
 	})
 	if err != nil {

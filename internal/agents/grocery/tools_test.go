@@ -2,6 +2,7 @@ package grocery
 
 import (
 	"errors"
+	"slices"
 	"testing"
 )
 
@@ -81,6 +82,25 @@ func TestReadStateNormalizesNullShoppingCollections(t *testing.T) {
 	profile := state.ShoppingProfile
 	if state.ShoppingList == nil || profile.Pantry == nil || profile.Equipment == nil || profile.FrequentItems == nil || len(profile.RecentOrders) != 1 || profile.RecentOrders[0].Items == nil {
 		t.Fatalf("null collections were not normalized: %#v", state)
+	}
+}
+
+func TestChangingAReadyShoppingListMakesItADraftAgain(t *testing.T) {
+	ready := map[string]any{"shopping_list": []string{"milk"}, "status": "ready"}
+	for name, items := range map[string]any{"replaced": []any{" eggs "}, "emptied": []any{}, "null": nil} {
+		t.Run(name, func(t *testing.T) {
+			result := turn{server: newGroceryServer(t), state: ready, calls: toolCall("set_shopping_list", map[string]any{"title": "Weekly", "items": items})}.run(t)
+			if result.state.Status != StatusPlanning || slices.Contains(result.state.ShoppingList, "milk") || slices.Contains(result.state.ShoppingList, " eggs ") || result.stored["shopping_list"] == nil {
+				t.Fatalf("status/list = %q / %#v, response = %v", result.state.Status, result.stored["shopping_list"], result.responses)
+			}
+		})
+	}
+}
+
+func TestSetShoppingListRejectsBlankItemsTransactionally(t *testing.T) {
+	result := turn{server: newGroceryServer(t), state: map[string]any{"shopping_list": []string{"milk"}, "status": "ready"}, calls: toolCall("set_shopping_list", map[string]any{"items": []any{"eggs", " "}})}.run(t)
+	if !slices.Equal(result.state.ShoppingList, []string{"milk"}) || result.state.Status != StatusReady {
+		t.Fatalf("status/list = %q / %q, response = %v", result.state.Status, result.state.ShoppingList, result.responses)
 	}
 }
 

@@ -246,7 +246,7 @@ func (h *ADKHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		sess, err = h.restoreSession(ctx, entry, userID, input.ThreadID, input)
 	}
 	if err != nil {
-		log.Printf("run: session restore failed: agent=%s thread=%s user=%s err=%v", entry.AppName, input.ThreadID, userID, err)
+		log.Printf("run: session restore failed: agent=%s thread=%s err=%v", entry.AppName, input.ThreadID, err)
 		captureSessionError(ctx, err, entry, input, "session.restore")
 		writeJSONError(w, http.StatusInternalServerError, "session_unavailable")
 		return
@@ -262,7 +262,7 @@ func (h *ADKHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	scope := ToolScope{AppName: entry.AppName, UserID: userID, ThreadID: input.ThreadID}
 	content, err := runContent(ctx, input, identity, h.pending, scope)
 	if err != nil {
-		log.Printf("run: content conversion failed: agent=%s thread=%s user=%s err=%v", entry.AppName, input.ThreadID, userID, err)
+		log.Printf("run: content conversion failed: agent=%s thread=%s err=%v", entry.AppName, input.ThreadID, err)
 		writeJSONError(w, http.StatusBadRequest, "invalid_agui_input")
 		return
 	}
@@ -335,7 +335,7 @@ func (h *ADKHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if err := execution.flush(terminalCtx, emit); err != nil {
 			log.Printf("run: terminal lane flush failed: agent=%s thread=%s run=%s err=%v", entry.AppName, input.ThreadID, input.RunID, err)
 		}
-		log.Printf("run failed: agent=%s thread=%s user=%s run=%s err=%v", entry.AppName, input.ThreadID, userID, input.RunID, runErr)
+		log.Printf("run failed: agent=%s thread=%s run=%s err=%v", entry.AppName, input.ThreadID, input.RunID, runErr)
 		details := agentRunErrorDetails(runErr, entry, input)
 		if len(stack) > 0 {
 			details.Context["panic_stack"] = string(stack)
@@ -473,7 +473,7 @@ func (h *ADKHandler) restoreSession(ctx context.Context, entry agentruntime.Entr
 	state[sessionNameStateKey] = name
 	created, err := h.sessions.Create(ctx, &session.CreateRequest{AppName: entry.AppName, UserID: userID, SessionID: threadID, State: state})
 	if err != nil {
-		log.Printf("restoreSession: create failed: app=%s user=%s thread=%s err=%v", entry.AppName, userID, threadID, err)
+		log.Printf("restoreSession: create failed: app=%s thread=%s err=%v", entry.AppName, threadID, err)
 		return nil, err
 	}
 	return created.Session, nil

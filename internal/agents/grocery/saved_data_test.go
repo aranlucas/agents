@@ -134,6 +134,7 @@ type turnResult struct {
 	request   *model.LLMRequest
 	responses []map[string]any
 	state     GroceryState
+	stored    map[string]any
 }
 
 func (r turnResult) tools() []string {
@@ -199,6 +200,7 @@ func (input turn) run(t *testing.T) turnResult {
 		t.Fatal(err)
 	}
 	result.request, result.state = scripted.request, readState(stored.Session.State())
+	result.stored = maps.Collect(stored.Session.State().All())
 	return result
 }
 
