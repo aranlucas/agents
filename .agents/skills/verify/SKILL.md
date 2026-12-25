@@ -86,9 +86,11 @@ want() { gate || return 1; local line="ok $1: $3"; [ "$2" = "$3" ] || line="FAIL
 ## Clean up
 
 ```sh
-mine() { ps -axww -o pid=,command= | RUN_DIR="${RUN:?}/" OWN=$(ps -ww -o command= -p $$) awk -v dad="$PPID" '{ pid = $1; sub(/^ *[0-9]+ +/, ""); if (index($0, ENVIRON["RUN_DIR"]) && $0 != ENVIRON["OWN"] && pid != dad) print pid }'; }
+named() { ps -axww -o pid=,command= | RUN_DIR="${RUN:?}/" OWN=$(ps -ww -o command= -p $$) awk -v dad="$PPID" '{ pid = $1; sub(/^ *[0-9]+ +/, ""); if (index($0, ENVIRON["RUN_DIR"]) && $0 != ENVIRON["OWN"] && pid != dad) print pid }'; }
+inside() { lsof -a -u "$(id -u)" -d cwd -Fpn 2> /dev/null | RUN_DIR="${RUN:?}/" awk -v own=$$ '/^p/ { pid = substr($0, 2) } /^n/ && index(substr($0, 2) "/", ENVIRON["RUN_DIR"]) == 1 && pid != own { print pid }'; }
+mine() { (cd / && { named; inside; } | sort -u); }
 cleanup() {
-  local i; CHECKED=; [ -n "$RUN" ] && [ -f "$RUN/.verify-agents" ] && ps -p $$ > /dev/null || { echo "STOP: nothing cleaned. Paste the RUN= line that Launch printed, then this block"; return 1; }
+  local i; CHECKED=; [ -n "$RUN" ] && [ -f "$RUN/.verify-agents" ] && ps -p $$ > /dev/null && lsof -v > /dev/null 2>&1 || { echo "STOP: nothing cleaned. Paste the RUN= line that Launch printed, then this block"; return 1; }
   for i in 1 2 3 4 5 6 7 8 9 10; do [ -z "$(mine)" ] && break; mine | xargs kill 2> /dev/null; sleep 0.5; done
   mine | xargs kill -9 2> /dev/null; sleep 0.2; [ -z "$(mine)" ] || { echo "STOP: still running: $(mine)"; return 1; }
   echo "all processes stopped"; find "$RUN/state" -name "*.jsonl" -exec cp {} "$EVIDENCE" \; 2> /dev/null
@@ -97,7 +99,7 @@ cleanup() {
 cleanup
 ```
 
-Expect `all processes stopped`, `run folder removed` and only your own changes. It finds every process whose command names the run folder, so it also works after a crash or Ctrl-C. In a new shell, paste the `RUN=` line that Launch printed first. Keep `$EVIDENCE`.
+Expect `all processes stopped`, `run folder removed` and only your own changes. It finds every process whose command names the run folder or that works in it, so it also works after a crash or Ctrl-C. In a new shell, paste the `RUN=` line that Launch printed first. Keep `$EVIDENCE`.
 
 ## Report
 

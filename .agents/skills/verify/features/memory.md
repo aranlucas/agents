@@ -20,7 +20,7 @@ Preconditions: [the common ones](README.md#preconditions-for-every-file).
 
    ```sh
    script_model '{"calls":[{"name":"remember_fact","arguments":{"fact":"Allergic to kiwi.","quote":"I am allergic to kiwi"}}],"text":"Noted."}'
-   want "fact saved" 1 "$(turn alice travel fact 'Remember that I am allergic to kiwi!' | grep -c '"fact":"Allergic to kiwi.".*"saved_by":"travel"')"
+   want "fact saved" 1 "$(turn alice travel fact 'Remember that I am allergic to kiwi.' | grep -c '"fact":"Allergic to kiwi.".*"saved_by":"travel"')"
    script_model '{"calls":[{"name":"remember_fact","arguments":{"fact":"Is a vegan.","quote":"I am a vegan"}}],"text":"Hm."}'
    want "unsaid fact refused" 1 "$(turn alice travel fact 'What is the weather?' | grep -c '"code":"not_stated"')"
    ```

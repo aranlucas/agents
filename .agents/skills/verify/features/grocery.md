@@ -4,7 +4,7 @@ The grocery agent drafts a shopping list in the thread. Saving goes to the shopp
 
 ## Sub-features
 
-- Draft a list and mark it ready.
+- Draft a list, mark it ready and change it.
 - Save through the grocery server when the shopper is connected.
 - Without a connection, or with another person's token, nothing is sent.
 
@@ -48,6 +48,14 @@ Preconditions: [the common ones](README.md#preconditions-for-every-file). The gr
    turn alice grocery list 'Save it' -H "X-Kroger-Access-Token: $(cat "$RUN/state/alice-kroger.token")"
    want "one save with the items" '{"items":[{"productName":"Milk","quantity":2}],"name":"Weekly"}' "$(jq -cS 'select(.tool == "create_shopping_list") | .arguments' "$RUN/state/grocery.jsonl")"
    want "pantry reached the state" '[true,"Rice"]' "$(state_of alice grocery list '.state | [.kroger_connected, .shopping_profile.pantry[0].name]')"
+   ```
+
+5. Change the ready list. It is a draft again, and a blank item changes nothing.
+
+   ```sh
+   script_model '{"calls":[{"name":"set_shopping_list","arguments":{"title":"Weekly","items":["eggs"]}},{"name":"set_shopping_list","arguments":{"title":"Blank","items":["tea"," "]}}],"text":"Changed."}'
+   want "blank item refused" '"code":"invalid_list_item"' "$(turn alice grocery list 'Only eggs' | grep -o '"code":"[a-z_]*"')"
+   want "draft again" '["Weekly",["eggs"],"planning"]' "$(state_of alice grocery list '.state | [.list_title, .shopping_list, .status]')"
    ```
 
 ## Gotchas

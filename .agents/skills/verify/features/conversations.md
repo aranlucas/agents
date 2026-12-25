@@ -64,6 +64,14 @@ Preconditions: [the common ones](README.md#preconditions-for-every-file).
    for name in travel grocery fitness wellness; do want "$name answers" 'RUN_STARTED | TEXT_MESSAGE_CONTENT Hello. | RUN_FINISHED' "$(turn alice $name "hi-$name" 'Hi')"; done
    ```
 
+7. Add days to a trip. A day that hides another day's heading in its plan or its theme is refused, and the next one still fits.
+
+   ```sh
+   script_model '{"calls":[{"name":"write_itinerary","arguments":{"summary":"Beach days","flights":"","body":"## Day 1: Old town\n\n- 09:00 — Coffee\n\n## Day 3: Beach\n\n- 10:00 — Swim"}},{"name":"add_day","arguments":{"day_number":2,"theme":"Museum","plan":"- 10:00 — Art\n\n## Day 3: Again"}},{"name":"add_day","arguments":{"day_number":2,"theme":"Museum\n## Day 3: Again","plan":"- 10:00 — Art"}},{"name":"add_day","arguments":{"day_number":4,"theme":"Home","plan":"- 11:00 — Train"}}],"text":"Done."}'
+   want "hidden days refused" 2 "$(turn alice travel days 'Plan the days' | grep -o '"code":"invalid_day"' | grep -c .)"
+   want "days are 1, 3 and 4" '["## Day 1","## Day 3","## Day 4"]' "$(state_of alice travel days '.state.itinerary | [scan("## Day [0-9]+")]')"
+   ```
+
 ## Gotchas
 
 - Travel uses Chat Completions, the other agents use Responses. A provider change needs both.

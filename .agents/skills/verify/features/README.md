@@ -16,5 +16,5 @@ Launch, Doctor and Helpers from [SKILL.md](../SKILL.md) ran in this shell, and D
 
 - A `want` line prints what the app answered. Quote it. Any `FAILED` line is a finding.
 - Check the saved state or the request that was sent, not only the reply: the scripted model says "saved" whatever happened.
-- The real provider limits apply: about 50 model requests in one minute, then `provider_rate_limit`. Wait a minute and repeat the step.
+- The real provider limits apply: from 20 model requests a minute, one provider answers `provider_rate_limit`. Wait a minute between files, and after that error clean up, launch again and repeat the file.
 - Never script `load_web_page` with a public address: that tool reads the real internet.

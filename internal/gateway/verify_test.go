@@ -3,6 +3,7 @@ package gateway
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
 	json "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -15,7 +16,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"strconv"
 	"syscall"
 	"testing"
 	"time"
@@ -90,7 +90,8 @@ func verifyModel(w http.ResponseWriter, r *http.Request, path string) error {
 		http.Error(w, "scripted model failure", script.Status)
 		return nil
 	}
-	id := "call-" + strconv.Itoa(step)
+	// Real models never repeat an id in a thread, and ADK pairs calls with results by id.
+	id := "call-" + rand.Text()
 	text := map[string]any{"role": "assistant", "content": cmp.Or(script.Text, "Done.")}
 	finish := "stop"
 	output := map[string]any{"type": "message", "id": "m", "role": "assistant", "content": []any{map[string]any{"type": "output_text", "text": text["content"]}}}

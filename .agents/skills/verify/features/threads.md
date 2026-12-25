@@ -40,7 +40,7 @@ Preconditions: [the common ones](README.md#preconditions-for-every-file).
 
    ```sh
    script_model '{"delay_ms":20000,"text":"Too late."}'
-   gate && { turn alice travel slow 'Take your time' > "$EVIDENCE/slow.txt" & SLOW=$!; for i in $(seq 1 50); do grep -q 'Take your time' "$RUN/state/model.jsonl" && break; sleep 0.1; done; }
+   gate && { turn alice travel slow 'Take your time' > "$EVIDENCE/slow.txt" & SLOW=$! ; for i in $(seq 1 50); do grep -q 'Take your time' "$RUN/state/model.jsonl" && break; sleep 0.1; done; }
    want "second run refused" '{"error":"Failed to run agent","message":"Thread already running"} 500' "$(api alice /agent/travel/run -d '{"threadId":"slow","runId":"two","messages":[{"id":"1","role":"user","content":"Hi"}]}' | jq -RcS 'fromjson' | paste -sd' ' -)"
    want "bob cannot stop it" false "$(api bob /agent/travel/stop/slow -X POST | head -1 | jq .stopped)"
    want "stopped" true "$(api alice /agent/travel/stop/slow -X POST | head -1 | jq .stopped)"
