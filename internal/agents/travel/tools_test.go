@@ -76,6 +76,16 @@ func TestAddDayRejectsPlanWithAnotherDayHeadingTransactionally(t *testing.T) {
 	}
 }
 
+func TestAddDayRejectsHeadingHiddenInTheme(t *testing.T) {
+	state := Defaults()
+	_, _ = writeItinerary(&state, WriteItineraryArgs{Body: "## Day 1: Old town\n\n- 09:00 — Coffee\n\n## Day 3: Beach\n\n- 10:00 — Swim"})
+	before := state.Itinerary
+	result, err := addDay(&state, AddDayArgs{DayNumber: 2, Theme: "Museum\n## Day 3: Again", Plan: "- 10:00 — Art"})
+	if err != nil || result.OK || state.Itinerary != before {
+		t.Fatalf("result/itinerary/error = %#v / %q / %v", result, state.Itinerary, err)
+	}
+}
+
 func TestStringInterestsAreRejected(t *testing.T) {
 	state := StateDefaults()
 	state["interests"] = "food, museums"

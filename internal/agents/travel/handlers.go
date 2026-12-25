@@ -159,7 +159,7 @@ func AddDay(ctx agent.Context, input AddDayArgs) (Result, error) {
 
 func addDay(state *TravelState, input AddDayArgs) (Result, error) {
 	theme, plan := strings.TrimSpace(input.Theme), strings.TrimSpace(input.Plan)
-	if input.DayNumber < 1 || input.DayNumber > 365 || theme == "" || len(theme) > 200 || len(plan) > 100_000 {
+	if input.DayNumber < 1 || input.DayNumber > 365 || theme == "" || len(theme) > 200 || strings.ContainsAny(theme, "\r\n") || len(plan) > 100_000 {
 		return travelFailure("invalid_day", "day number, theme, or plan is outside the allowed bounds"), nil
 	}
 	block := fmt.Sprintf("## Day %d: %s\n\n%s", input.DayNumber, theme, plan)
