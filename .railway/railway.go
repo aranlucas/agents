@@ -49,7 +49,6 @@ func Railway() railway.Project {
 
 			// Model providers.
 			"GROQ_API_KEY":       railway.Preserve(),
-			"NVIDIA_NIM_API_KEY": railway.Preserve(),
 			"ZEROROUTER_API_KEY": railway.Preserve(),
 
 			// Agent-specific credentials.

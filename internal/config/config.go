@@ -48,7 +48,6 @@ var Keys = []Key{
 	{Name: "AUTH_AUDIENCE", Railway: true},
 	{Name: "LEGACY_USER_IDS_BY_SUB", Railway: true},
 	{Name: "GROQ_API_KEY", Railway: true},
-	{Name: "NVIDIA_NIM_API_KEY", Railway: true},
 	{Name: "ZEROROUTER_API_KEY", Railway: true},
 	{Name: "MODEL_BASE_URL"},
 	{Name: "BRAVE_API_KEY", Railway: true},
@@ -159,7 +158,6 @@ type providerEnv struct {
 
 var providerEnvs = []providerEnv{
 	{name: "groq", key: "GROQ_API_KEY", baseURL: "https://api.groq.com/openai/v1", api: ResponsesAPI},
-	{name: "nvidia", key: "NVIDIA_NIM_API_KEY", baseURL: "https://integrate.api.nvidia.com/v1", api: ChatCompletionsAPI},
 	{name: "zerorouter", key: "ZEROROUTER_API_KEY", baseURL: "https://zerorouter.fly.dev/v1", api: ChatCompletionsAPI},
 }
 
