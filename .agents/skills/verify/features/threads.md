@@ -22,7 +22,7 @@ Preconditions: [the common ones](README.md#preconditions-for-every-file).
    script_model '{"calls":[{"name":"set_trip_meta","arguments":{"destination":"Oslo","start_date":"2027-06-01","end_date":"2027-06-02","travelers":1,"budget_usd":900,"headline":""}}],"text":"Oslo is set."}'
    turn alice travel keep 'Plan Oslo'
    threads_of() { api "$1" '/threads?agentId=travel' | head -1 | jq -c '[.threads[] | select(.id == "keep") | [.id, .name]]'; }
-   gate && kill "$PID" && wait "$PID"; serve && doctor
+   gate && stop_gateway && serve && doctor
    want "listed after a restart" '[["keep","Plan Oslo"]]' "$(threads_of alice)"
    want "state after a restart" '"Oslo"' "$(state_of alice travel keep .state.destination)"
    ```
