@@ -35,7 +35,7 @@ func TestLoadNormalizesHTTPAndProviderConfiguration(t *testing.T) {
 func TestProviderAPIsAreSharedByGatewayAndEval(t *testing.T) {
 	providers := LoadProviders(func(string) string { return "fixture-key" })
 	for name, api := range map[string]ModelAPI{
-		"groq": ResponsesAPI, "nvidia": ChatCompletionsAPI,
+		"groq":       ResponsesAPI,
 		"zerorouter": ChatCompletionsAPI,
 	} {
 		if providers[name].API != api {

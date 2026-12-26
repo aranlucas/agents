@@ -82,7 +82,7 @@ func TestFallbackProvidersPreservesProductionFallbackModels(t *testing.T) {
 	providers := map[string]config.Provider{
 		"groq":       testProvider("groq"),
 		"zerorouter": testProvider("zerorouter"),
-		"nvidia":     testProvider("nvidia"),
+		"unselected": testProvider("unselected"),
 	}
 	configured := FallbackProviders(providers)
 	wants := map[string]struct {
@@ -91,7 +91,7 @@ func TestFallbackProvidersPreservesProductionFallbackModels(t *testing.T) {
 	}{
 		"groq":       {groqResponsesModel, 30},
 		"zerorouter": {zeroRouterModel, 20},
-		"nvidia":     {"", 0},
+		"unselected": {"", 0},
 	}
 	for name, want := range wants {
 		got := configured[name]
