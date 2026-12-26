@@ -65,9 +65,6 @@
         "GROQ_API_KEY": {
           "type": "preserve"
         },
-        "MISTRAL_API_KEY": {
-          "type": "preserve"
-        },
         "NVIDIA_NIM_API_KEY": {
           "type": "preserve"
         },
