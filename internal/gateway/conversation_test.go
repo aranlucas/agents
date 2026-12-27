@@ -12,9 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aranlucas/agents/internal/auth"
 	"github.com/aranlucas/agents/internal/auth/authtest"
-	"github.com/aranlucas/agents/internal/config"
 )
 
 // newFakeModelServer is an OpenAI-compatible Chat Completions server. Its
@@ -65,19 +63,7 @@ func newFakeModelServer(t *testing.T) (*httptest.Server, *atomic.Int32) {
 func TestGatewayCompletesToolCallConversation(t *testing.T) {
 	model, modelRequests := newFakeModelServer(t)
 	issuer := authtest.NewServer(t)
-	keys, err := auth.NewKeySet(issuer.JWKSURL(), issuer.Client())
-	if err != nil {
-		t.Fatal(err)
-	}
-	env := map[string]string{
-		"APP_ENV": "development", "MODEL_BASE_URL": model.URL + "/v1",
-		"GROQ_API_KEY": "dummy-groq", "ZEROROUTER_API_KEY": "dummy-zerorouter",
-		"DATABASE_PATH": filepath.Join(t.TempDir(), "agents.db"), "AUTH_AUDIENCE": authtest.Audience,
-	}
-	cfg, err := config.Load(func(key string) string { return env[key] })
-	if err != nil {
-		t.Fatal(err)
-	}
+	cfg, keys := loadComposeConfig(t, issuer, model.URL, filepath.Join(t.TempDir(), "agents.db"), "")
 	startup := newStartupTimer()
 	handler, closeGateway, err := compose(t.Context(), cfg, keys, &startup)
 	if err != nil {

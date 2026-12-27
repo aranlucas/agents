@@ -13,9 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aranlucas/agents/internal/auth"
 	"github.com/aranlucas/agents/internal/auth/authtest"
-	"github.com/aranlucas/agents/internal/config"
 	"github.com/aranlucas/agents/internal/storage"
 )
 
@@ -52,19 +50,7 @@ func newFactsGateway(t *testing.T, legacyUserIDs string) *factsGateway {
 		}
 	}))
 	t.Cleanup(model.Close)
-	keys, err := auth.NewKeySet(g.issuer.JWKSURL(), g.issuer.Client())
-	if err != nil {
-		t.Fatal(err)
-	}
-	env := map[string]string{
-		"APP_ENV": "development", "MODEL_BASE_URL": model.URL + "/v1",
-		"GROQ_API_KEY": "dummy-groq", "ZEROROUTER_API_KEY": "dummy-zerorouter",
-		"DATABASE_PATH": g.database, "AUTH_AUDIENCE": authtest.Audience, "LEGACY_USER_IDS_BY_SUB": legacyUserIDs,
-	}
-	cfg, err := config.Load(func(key string) string { return env[key] })
-	if err != nil {
-		t.Fatal(err)
-	}
+	cfg, keys := loadComposeConfig(t, g.issuer, model.URL, g.database, legacyUserIDs)
 	g.tokenIss = cfg.Auth.Issuer
 	startup := newStartupTimer()
 	handler, closeGateway, err := compose(t.Context(), cfg, keys, &startup)

@@ -45,12 +45,8 @@ func runRecall(ctx context.Context, providers map[string]config.Provider, provid
 	} else if providerName != "groq" {
 		return RecallReport{}, fmt.Errorf("unsupported recall provider %q", providerName)
 	}
-	policy, err := providerpolicy.Agent(workload)
-	if err != nil {
-		return RecallReport{}, err
-	}
 	var notes []string
-	m, err := newModel(providers, policy, &notes)
+	m, err := newAgentModel(providers, workload, &notes)
 	if err != nil {
 		return RecallReport{}, err
 	}

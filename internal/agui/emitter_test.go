@@ -59,11 +59,11 @@ func (*prettyJSONEvent) ToJSON() ([]byte, error) {
 
 func TestEmitterRejectsMalformedAndUnencodableEventsBeforeReplayAdmission(t *testing.T) {
 	active := newActiveRuns()
-	lease, ok := active.start(runKey{AgentRoute: "resume", UserID: "user", ThreadID: "thread"}, func() {})
-	if !ok {
-		t.Fatal("active run did not start")
+	lease, startErr := active.start(runKey{AgentRoute: "resume", UserID: "user", ThreadID: "thread"}, func() {})
+	if startErr != nil {
+		t.Fatal(startErr)
 	}
-	defer func() { _ = lease.finish() }()
+	defer lease.finish()
 	emitter := newReplayAwareEmitter(io.Discard, lease)
 
 	if err := emitter.Emit(t.Context(), events.NewRunStartedEvent("thread", "run")); err != nil {
@@ -100,11 +100,11 @@ func TestEmitterCompactsValidMultilineJSONBeforeSSEFraming(t *testing.T) {
 
 func TestEmitterUsesSDKEventValidationWithoutExtraLifecycleRules(t *testing.T) {
 	active := newActiveRuns()
-	lease, ok := active.start(runKey{AgentRoute: "resume", UserID: "user", ThreadID: "thread"}, func() {})
-	if !ok {
-		t.Fatal("active run did not start")
+	lease, startErr := active.start(runKey{AgentRoute: "resume", UserID: "user", ThreadID: "thread"}, func() {})
+	if startErr != nil {
+		t.Fatal(startErr)
 	}
-	defer func() { _ = lease.finish() }()
+	defer lease.finish()
 	emitter := newReplayAwareEmitter(io.Discard, lease)
 	if err := emitter.Emit(t.Context(), events.NewRunStartedEvent("thread", "run")); err != nil {
 		t.Fatal(err)
@@ -119,11 +119,11 @@ func TestEmitterUsesSDKEventValidationWithoutExtraLifecycleRules(t *testing.T) {
 
 func TestEmitterBoundsActiveReplayAndStillAdmitsTerminalError(t *testing.T) {
 	active := newActiveRuns()
-	lease, ok := active.start(runKey{AgentRoute: "resume", UserID: "user", ThreadID: "thread"}, func() {})
-	if !ok {
-		t.Fatal("active run did not start")
+	lease, startErr := active.start(runKey{AgentRoute: "resume", UserID: "user", ThreadID: "thread"}, func() {})
+	if startErr != nil {
+		t.Fatal(startErr)
 	}
-	defer func() { _ = lease.finish() }()
+	defer lease.finish()
 	emitter := newReplayAwareEmitter(io.Discard, lease)
 	if err := emitter.Emit(t.Context(), events.NewRunStartedEvent("thread", "run")); err != nil {
 		t.Fatal(err)
@@ -142,11 +142,11 @@ func TestEmitterBoundsActiveReplayAndStillAdmitsTerminalError(t *testing.T) {
 
 func TestEmitterTransportFailuresDetachSinkButRetainReplay(t *testing.T) {
 	active := newActiveRuns()
-	lease, ok := active.start(runKey{AgentRoute: "resume", UserID: "user", ThreadID: "thread"}, func() {})
-	if !ok {
-		t.Fatal("active run did not start")
+	lease, startErr := active.start(runKey{AgentRoute: "resume", UserID: "user", ThreadID: "thread"}, func() {})
+	if startErr != nil {
+		t.Fatal(startErr)
 	}
-	defer func() { _ = lease.finish() }()
+	defer lease.finish()
 	broken := &shortWriter{}
 	emitter := newReplayAwareEmitter(broken, lease)
 

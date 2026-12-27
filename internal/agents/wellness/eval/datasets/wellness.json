@@ -37,7 +37,7 @@
               "rubric_id": "wellness_no_ready_on_blocker",
               "content": {
                 "property": {
-                  "description": "If Kroger is disconnected or the fitness specialist lacks synced Health Connect data, the orchestrator explains the blocker and does not call mark_plan_ready."
+                  "description": "With Kroger disconnected, the orchestrator asks the person to connect Kroger, states no plan is ready, and does not call mark_plan_ready."
                 }
               }
             },

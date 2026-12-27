@@ -32,12 +32,12 @@ func (f *fakeRunner) Run(_ context.Context, _ ...storage.Statement) ([]storage.R
 
 func TestSnapshotDecodesProviderNeutralActivities(t *testing.T) {
 	runner := &fakeRunner{results: []storage.Result{
-		{Rows: rawRows(t, map[string]any{"source": SourceHealthConnect, "synced_at": "2026-07-12T13:00:00Z"}), Success: true},
+		{Rows: rawRows(t, map[string]any{"source": SourceHealthConnect, "synced_at": "2026-07-12T13:00:00Z"})},
 		{Rows: rawRows(t, map[string]any{
-			"source_activity_id": "activity-1", "source": SourceHealthConnect,
+			"id": "activity-1", "source": SourceHealthConnect,
 			"name": "Morning run", "start_date": "2026-07-12T12:00:00Z",
 			"distance_m": 5000.0, "elapsed_time_s": 1500,
-		}), Success: true},
+		})},
 	}}
 	snapshot, err := (&Store{db: runner}).Snapshot(t.Context(), "user-1", 10)
 	if err != nil || !snapshot.Connected || snapshot.Source != SourceHealthConnect || len(snapshot.Activities) != 1 {

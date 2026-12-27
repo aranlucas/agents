@@ -94,13 +94,3 @@ func TestLookupTrimsSlashesAndRejectsUnknownRoutes(t *testing.T) {
 		t.Fatal("Lookup(\"unknown\") succeeded, want error")
 	}
 }
-
-func TestNilRegistryLookupFailsClosed(t *testing.T) {
-	var registry *Registry
-	if _, err := registry.Lookup("resume"); err == nil {
-		t.Fatal("nil registry Lookup() succeeded, want error")
-	}
-	if entries := registry.Entries(); entries != nil {
-		t.Fatalf("nil registry Entries() = %#v, want nil", entries)
-	}
-}

@@ -24,7 +24,7 @@ func TestSpecialistsDriveRegistryFromCatalog(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if entry.AppName != spec.AppName || entry.Public || entry.Timeout != spec.Timeout {
+		if entry.AppName != spec.AppName || entry.Timeout != spec.Timeout {
 			t.Fatalf("registry entry for %s = %#v, spec = %#v", spec.Route, entry, spec)
 		}
 	}

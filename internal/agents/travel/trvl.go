@@ -6,13 +6,13 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"net"
 	"net/http"
 	"net/url"
 	"slices"
 	"sync"
 	"time"
 
+	"github.com/aranlucas/agents/internal/common"
 	"github.com/aranlucas/agents/internal/mcpruntime"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"golang.org/x/oauth2"
@@ -98,9 +98,6 @@ func NewTRVL(endpoint string, tokens oauth2.TokenSource, client *http.Client) TR
 	if tokens == nil {
 		return disabledTRVLToolset{}
 	}
-	if client == nil {
-		client = &http.Client{Timeout: 20 * time.Second}
-	}
 	observed := *client
 	base := observed.Transport
 	if base == nil {
@@ -129,11 +126,7 @@ func NewTRVL(endpoint string, tokens oauth2.TokenSource, client *http.Client) TR
 	}
 	// The travel agent writes its own itinerary and only needs read-only
 	// destination and fare data. Filter before caching, keeping the MCP closer.
-	planning := tool.AllowedToolsPredicate([]string{
-		"destination_info", "travel_guide", "check_visa", "get_weather",
-		"local_events", "nearby_places", "search_restaurants", "explore_destinations", "weekend_getaway",
-		"plan_trip", "find_airports", "search_flights", "search_hotels", "search_ground", "search_route", "search_cars",
-	})
+	planning := tool.AllowedToolsPredicate(lookupTools)
 	return &cachedToolset{inner: tool.FilterToolset(inner, planning), closer: closer, auth: observer, mu: semaphore.NewWeighted(1)}
 }
 
@@ -148,6 +141,17 @@ func (c *cachedToolset) Tools(ctx agent.ReadonlyContext) ([]tool.Tool, error) {
 	}
 	return tools, err
 }
+
+// lookupTools are the read-only TRVL tools the travel agent may call.
+var lookupTools = []string{
+	"destination_info", "travel_guide", "check_visa", "get_weather",
+	"local_events", "nearby_places", "search_restaurants", "explore_destinations", "weekend_getaway",
+	"plan_trip", "find_airports", "search_flights", "search_hotels", "search_ground", "search_route", "search_cars",
+}
+
+// IsLookupTool reports whether name is a live TRVL lookup the agent may use.
+// The local eval grader reads it so its checks follow the allowlist.
+func IsLookupTool(name string) bool { return slices.Contains(lookupTools, name) }
 
 // Health reuses the discovery cache: a healthy gateway contacts TRVL at most
 // once per trvlDiscoveryTTL, and a failing one at most once per trvlHealthRetry.
@@ -173,7 +177,7 @@ func (c *cachedToolset) discover(ctx agent.ReadonlyContext, health bool) ([]tool
 	if health && c.failure != nil && started.Sub(c.failedAt) < trvlHealthRetry {
 		return nil, c.failure
 	}
-	tools, err := c.inner.Tools(readonlyDeadlineContext{ReadonlyContext: ctx, Context: deadline})
+	tools, err := c.inner.Tools(mcpruntime.DeadlineContext{ReadonlyContext: ctx, Context: deadline})
 	if err != nil {
 		if c.auth.rejectedSince(started) || signInRefused(err) {
 			err = fmt.Errorf("%w: %w", ErrTRVLUnauthorized, err)
@@ -231,16 +235,6 @@ func (o *authObserver) rejectedSince(start time.Time) bool {
 	return !o.rejected.IsZero() && !o.rejected.Before(start)
 }
 
-type readonlyDeadlineContext struct {
-	agent.ReadonlyContext
-	context.Context
-}
-
-func (c readonlyDeadlineContext) Deadline() (time.Time, bool) { return c.Context.Deadline() }
-func (c readonlyDeadlineContext) Done() <-chan struct{}       { return c.Context.Done() }
-func (c readonlyDeadlineContext) Err() error                  { return c.Context.Err() }
-func (c readonlyDeadlineContext) Value(key any) any           { return c.Context.Value(key) }
-
 // probeContext lets health checks run discovery outside an agent invocation;
 // MCP discovery reads only the embedded context.
 type probeContext struct{ context.Context }
@@ -280,8 +274,7 @@ func validateTRVLEndpoint(endpoint string) error {
 	if parsed.Scheme == "https" {
 		return nil
 	}
-	host := parsed.Hostname()
-	if parsed.Scheme == "http" && (host == "localhost" || net.ParseIP(host).IsLoopback()) {
+	if parsed.Scheme == "http" && common.IsLoopbackHost(parsed.Hostname()) {
 		return nil
 	}
 	return errors.New("TRVL MCP endpoint must use HTTPS (HTTP is allowed only on loopback)")

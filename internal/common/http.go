@@ -5,14 +5,13 @@ import (
 	json "encoding/json/v2"
 	"errors"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 )
-
-const defaultMaxBody = 2 << 20
 
 type HTTPClient struct {
 	Client  *http.Client
@@ -28,13 +27,17 @@ func WriteJSON(w http.ResponseWriter, status int, value any) error {
 	return json.MarshalWrite(w, value)
 }
 
+// NewHTTPClient returns a client with a bounded timeout and response size.
+// Callers pass positive limits.
+// WriteJSONAndLogError writes the response and logs a delivery failure. Use it
+// where the caller has nothing to do about a write error.
+func WriteJSONAndLogError(w http.ResponseWriter, status int, value any) {
+	if err := WriteJSON(w, status, value); err != nil {
+		log.Printf("write JSON response: %v", err)
+	}
+}
+
 func NewHTTPClient(timeout time.Duration, maxBody int64) *HTTPClient {
-	if timeout <= 0 {
-		timeout = 20 * time.Second
-	}
-	if maxBody <= 0 {
-		maxBody = defaultMaxBody
-	}
 	transport := &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext, ForceAttemptHTTP2: true, MaxIdleConns: 32, MaxIdleConnsPerHost: 8, IdleConnTimeout: 60 * time.Second, TLSHandshakeTimeout: 5 * time.Second, ResponseHeaderTimeout: timeout}
 	client := &http.Client{Transport: transport, Timeout: timeout, CheckRedirect: boundedRedirects}
 	return &HTTPClient{Client: client, MaxBody: maxBody}
@@ -80,9 +83,6 @@ func effectivePort(target *url.URL) string {
 
 func (client *HTTPClient) DecodeJSON[T any](ctx context.Context, request *http.Request) (T, error) {
 	var zero T
-	if client == nil || client.Client == nil || request == nil {
-		return zero, errors.New("HTTP client and request are required")
-	}
 	request = request.Clone(ctx)
 	response, err := client.Client.Do(request)
 	if err != nil {
@@ -103,4 +103,16 @@ func (client *HTTPClient) DecodeJSON[T any](ctx context.Context, request *http.R
 		return zero, errors.New("external HTTP response is invalid")
 	}
 	return result, nil
+}
+
+// IsLocalHost reports whether host is exactly localhost, 127.0.0.1 or ::1, the
+// only names that may use plain HTTP for JWKS, model and search endpoints.
+func IsLocalHost(host string) bool {
+	return host == "localhost" || host == "127.0.0.1" || host == "::1"
+}
+
+// IsLoopbackHost reports whether host is localhost or any loopback IP address,
+// the hosts that may use plain HTTP for the Kroger and TRVL MCP endpoints.
+func IsLoopbackHost(host string) bool {
+	return host == "localhost" || net.ParseIP(host).IsLoopback()
 }

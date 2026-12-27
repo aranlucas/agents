@@ -14,14 +14,13 @@ func TestAgentPolicies(t *testing.T) {
 		workload  Workload
 		provider  string
 		model     string
-		reasoning string
 		rpm       int
 		fallbacks []string
 	}{
-		{Fitness, "groq", groqResponsesModel, "", 30, []string{"zerorouter"}},
-		{Grocery, "groq", groqResponsesModel, "", 20, []string{"zerorouter"}},
-		{Travel, "zerorouter", zeroRouterModel, "", 20, []string{"groq"}},
-		{Wellness, "groq", groqResponsesModel, "", 30, []string{"zerorouter"}},
+		{Fitness, "groq", groqResponsesModel, 30, []string{"zerorouter"}},
+		{Grocery, "groq", groqResponsesModel, 20, []string{"zerorouter"}},
+		{Travel, "zerorouter", zeroRouterModel, 20, []string{"groq"}},
+		{Wellness, "groq", groqResponsesModel, 30, []string{"zerorouter"}},
 	}
 	for _, test := range tests {
 		t.Run(string(test.workload), func(t *testing.T) {
@@ -30,7 +29,7 @@ func TestAgentPolicies(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if policy.Provider != test.provider || policy.Model != test.model || policy.ReasoningEffort != test.reasoning || policy.RequestsPerMinute != test.rpm || !reflect.DeepEqual(policy.Fallbacks, test.fallbacks) {
+			if policy.Provider != test.provider || policy.Model != test.model || policy.RequestsPerMinute != test.rpm || !reflect.DeepEqual(policy.Fallbacks, test.fallbacks) {
 				t.Fatalf("Agent(%q) = %#v", test.workload, policy)
 			}
 		})

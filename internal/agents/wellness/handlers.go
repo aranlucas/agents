@@ -28,10 +28,10 @@ func SetWeeklyWellnessPlan(ctx agent.Context, input PlanArgs) (Result, error) {
 	if err != nil || !result.OK {
 		return result, err
 	}
-	if err := ctx.State().Set("weekly_plan", state.WeeklyPlan); err != nil {
-		return Result{}, err
-	}
-	if err := ctx.State().Set("status", state.Status); err != nil {
+	if err := agentruntime.SetState(ctx.State(), map[string]any{
+		"weekly_plan": state.WeeklyPlan,
+		"status":      state.Status,
+	}); err != nil {
 		return Result{}, err
 	}
 	return result, nil
@@ -59,10 +59,10 @@ func MarkPlanReady(ctx agent.Context, input ReadyArgs) (Result, error) {
 	if err != nil || !result.OK {
 		return result, err
 	}
-	if err := ctx.State().Set("status", state.Status); err != nil {
-		return Result{}, err
-	}
-	if err := ctx.State().Set("review_summary", state.ReviewSummary); err != nil {
+	if err := agentruntime.SetState(ctx.State(), map[string]any{
+		"status":         state.Status,
+		"review_summary": state.ReviewSummary,
+	}); err != nil {
 		return Result{}, err
 	}
 	return result, nil

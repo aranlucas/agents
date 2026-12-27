@@ -46,13 +46,9 @@ next-env.d.ts
 
 # python
 .venv/
-**/.venv/
 __pycache__/
-**/__pycache__/
 *.pyc
 *.egg-info/
-**/*.egg-info/
-.data/adk_sessions.sqlite
 .claude/worktrees
 .worktrees/
 .codex/
@@ -67,9 +63,7 @@ output/
 
 # eval artifacts and local credentials
 artifacts/
-.env.agents
 .google-credentials.json
-# GEPA working directory (created by agents-cli eval optimize)
 **/.tmp/
 bin/
 .playwright-cli/

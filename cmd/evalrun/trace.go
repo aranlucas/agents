@@ -41,7 +41,7 @@ type Trace struct {
 
 // runCase executes one turn of built against a fresh in-memory session
 // seeded from stateDefaults, and returns the normalized trace.
-func runCase(ctx context.Context, appName string, built agent.Agent, stateDefaults func() map[string]any, caseID, prompt string) (trace Trace) {
+func runCase(ctx context.Context, appName string, built agent.Agent, sessions session.Service, stateDefaults func() map[string]any, caseID, prompt string) (trace Trace) {
 	trace = Trace{CaseID: caseID, Prompt: prompt}
 	ctx, closeMCP := mcpruntime.WithScope(ctx)
 	defer func() {
@@ -50,7 +50,9 @@ func runCase(ctx context.Context, appName string, built agent.Agent, stateDefaul
 		}
 	}()
 
-	sessions := session.InMemoryService()
+	if sessions == nil {
+		sessions = session.InMemoryService()
+	}
 	userID, threadID := "eval_user", "eval_thread_"+caseID
 	if _, err := sessions.Create(ctx, &session.CreateRequest{AppName: appName, UserID: userID, SessionID: threadID, State: stateDefaults()}); err != nil {
 		trace.RunError = fmt.Sprintf("create session: %v", err)

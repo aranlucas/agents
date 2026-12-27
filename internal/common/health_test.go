@@ -10,13 +10,17 @@ type stubChecker struct{ err error }
 
 func (c stubChecker) Health(context.Context) error { return c.err }
 
-func TestReadyChecksReportsConfiguredAndMissingDependencies(t *testing.T) {
-	checks := ReadyChecks(t.Context(), map[string]HealthChecker{
-		"db": stubChecker{},
-		"r2": stubChecker{err: errors.New("down")},
-		"s3": nil,
-	})
-	if checks["db"] != "ok" || checks["r2"] != "unavailable" || checks["s3"] != "unconfigured" {
-		t.Fatalf("checks = %#v", checks)
+func TestHealthStatusReportsConfiguredAndMissingDependencies(t *testing.T) {
+	for name, tc := range map[string]struct {
+		checker HealthChecker
+		want    string
+	}{
+		"healthy":      {stubChecker{}, "ok"},
+		"failing":      {stubChecker{err: errors.New("down")}, "unavailable"},
+		"unconfigured": {nil, "unconfigured"},
+	} {
+		if got := HealthStatus(t.Context(), tc.checker); got != tc.want {
+			t.Errorf("%s: HealthStatus = %q, want %q", name, got, tc.want)
+		}
 	}
 }

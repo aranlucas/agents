@@ -35,45 +35,24 @@ type ReadyArgs struct {
 // FetchActivities loads the authenticated user's provider-neutral stored snapshot
 // and publishes the bounded activity context used by the planning agent.
 func FetchActivities(ctx agent.Context, input FetchActivitiesArgs, repository fitnessdata.Repository) (Result, error) {
-	if repository == nil {
-		return Result{}, nil
-	}
-	state := readState(ctx.State())
-	state.Status = StatusSyncing
-	limit := input.Limit
-	if limit <= 0 {
-		limit = fitnessdata.DefaultListLimit
-	}
-	snapshot, err := repository.Snapshot(ctx, ctx.UserID(), limit)
+	snapshot, err := repository.Snapshot(ctx, ctx.UserID(), input.Limit)
 	if err != nil {
-		state.Status = StatusIdle
-		if err := ctx.State().Set("status", state.Status); err != nil {
+		if err := ctx.State().Set("status", StatusIdle); err != nil {
 			return Result{}, err
 		}
 		return fitnessFailure("fitness_data_load_error", "Synced fitness activities could not be loaded."), nil
 	}
-	state.FitnessDataConnected = snapshot.Connected
-	state.ActivitySource = snapshot.Source
-	state.Activities = snapshot.Activities
-	state.ActivitiesSyncedAt = snapshot.SyncedAt
-	state.Status = StatusPlanning
-	if err := ctx.State().Set("fitness_data_connected", state.FitnessDataConnected); err != nil {
-		return Result{}, err
-	}
-	if err := ctx.State().Set("activity_source", state.ActivitySource); err != nil {
-		return Result{}, err
-	}
-	if err := ctx.State().Set("activities", state.Activities); err != nil {
-		return Result{}, err
-	}
-	if err := ctx.State().Set("activities_synced_at", state.ActivitiesSyncedAt); err != nil {
-		return Result{}, err
-	}
-	if err := ctx.State().Set("status", state.Status); err != nil {
+	if err := agentruntime.SetState(ctx.State(), map[string]any{
+		"fitness_data_connected": snapshot.Connected,
+		"activity_source":        snapshot.Source,
+		"activities":             snapshot.Activities,
+		"activities_synced_at":   snapshot.SyncedAt,
+		"status":                 StatusPlanning,
+	}); err != nil {
 		return Result{}, err
 	}
 	if !snapshot.Connected {
-		return fitnessFailure("fitness_data_not_connected", "Connect Health Connect in the mobile app before planning from recent activity."), nil
+		return fitnessFailure("fitness_data_not_connected", "No recent activity has been recorded. Ask the person for their recent workouts, or whether they have none, and record the answer with record_recent_activities before planning."), nil
 	}
 	return Result{OK: true, Count: len(snapshot.Activities), SyncedAt: snapshot.SyncedAt, Activities: snapshot.Activities}, nil
 }
@@ -84,10 +63,10 @@ func SetObjectiveResearch(ctx agent.Context, input ResearchArgs) (Result, error)
 	if err != nil || !result.OK {
 		return result, err
 	}
-	if err := ctx.State().Set("objective_research", state.ObjectiveResearch); err != nil {
-		return Result{}, err
-	}
-	if err := ctx.State().Set("status", state.Status); err != nil {
+	if err := agentruntime.SetState(ctx.State(), map[string]any{
+		"objective_research": state.ObjectiveResearch,
+		"status":             state.Status,
+	}); err != nil {
 		return Result{}, err
 	}
 	return result, nil
@@ -107,10 +86,10 @@ func SetTrainingPlan(ctx agent.Context, input TrainingPlanArgs) (Result, error) 
 	if err != nil || !result.OK {
 		return result, err
 	}
-	if err := ctx.State().Set("training_plan", state.TrainingPlan); err != nil {
-		return Result{}, err
-	}
-	if err := ctx.State().Set("status", state.Status); err != nil {
+	if err := agentruntime.SetState(ctx.State(), map[string]any{
+		"training_plan": state.TrainingPlan,
+		"status":        state.Status,
+	}); err != nil {
 		return Result{}, err
 	}
 	return result, nil
@@ -130,10 +109,10 @@ func MarkPlanReady(ctx agent.Context, input ReadyArgs) (Result, error) {
 	if err != nil || !result.OK {
 		return result, err
 	}
-	if err := ctx.State().Set("status", state.Status); err != nil {
-		return Result{}, err
-	}
-	if err := ctx.State().Set("review_summary", state.ReviewSummary); err != nil {
+	if err := agentruntime.SetState(ctx.State(), map[string]any{
+		"status":         state.Status,
+		"review_summary": state.ReviewSummary,
+	}); err != nil {
 		return Result{}, err
 	}
 	return result, nil

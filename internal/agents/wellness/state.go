@@ -14,10 +14,9 @@ const AppName = "wellness_agent"
 type Status string
 
 const (
-	StatusIdle       Status = "idle"
-	StatusDelegating Status = "delegating"
-	StatusPlanning   Status = "planning"
-	StatusReady      Status = "ready"
+	StatusIdle     Status = "idle"
+	StatusPlanning Status = "planning"
+	StatusReady    Status = "ready"
 )
 
 type WellnessState struct {
@@ -53,19 +52,5 @@ func StateDefaults() map[string]any {
 }
 
 func readState(source session.ReadonlyState) WellnessState {
-	state := agentruntime.ReadState(source, Defaults())
-	if state.ShoppingList == nil {
-		state.ShoppingList = []string{}
-	}
-	if state.Cart == nil {
-		state.Cart = []common.CartItem{}
-	}
-	state.ShoppingProfile.Normalize()
-	if state.Activities == nil {
-		state.Activities = []fitness.Activity{}
-	}
-	if state.Status == "" {
-		state.Status = StatusIdle
-	}
-	return state
+	return agentruntime.ReadState(source, Defaults())
 }

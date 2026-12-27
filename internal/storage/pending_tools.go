@@ -29,11 +29,6 @@ type pendingToolRow struct {
 	Status     string `json:"status"`
 }
 
-type pendingToolResolution struct {
-	Status     string `json:"status"`
-	ResultJSON string `json:"result_json"`
-}
-
 func (r pendingToolRow) functionResponse(callID string) (*genai.FunctionResponse, error) {
 	if r.ToolName == "" || r.ArgsJSON == "" || r.ResultJSON == "" {
 		return nil, errors.New("invalid pending client tool record")
@@ -65,9 +60,6 @@ type PendingStore struct {
 }
 
 func NewPendingStore(db StatementRunner, now func() time.Time) *PendingStore {
-	if now == nil {
-		now = time.Now
-	}
 	return &PendingStore{db: db, now: now}
 }
 
@@ -175,86 +167,6 @@ func (p *PendingStore) RegisterBatch(ctx context.Context, scope agui.ToolScope, 
 	return nil
 }
 
-func (p *PendingStore) Resolve(ctx context.Context, identity auth.Identity, app, thread, callID string, result jsontext.Value) error {
-	if p == nil || p.db == nil {
-		return errors.New("database pending tool store is required")
-	}
-	if identity.Public || !validScope(agui.ToolScope{AppName: app, UserID: identity.UserID, ThreadID: thread}) || !agui.ClientCallID.MatchString(callID) {
-		return agui.ErrPendingToolNotFound
-	}
-	now := p.now().UTC()
-	authorized, err := p.db.Run(
-		ctx,
-		Statement{SQL: "DELETE FROM pending_client_tools WHERE expires_at <= ?", Params: []any{now.UnixMilli()}},
-		Statement{SQL: `SELECT status, result_json FROM pending_client_tools
-			WHERE app_name = ? AND user_id = ? AND thread_id = ? AND call_id = ? AND status IN ('pending', 'resolved') AND expires_at > ?
-			LIMIT 1`, Params: []any{app, identity.UserID, thread, callID, now.UnixMilli()}},
-	)
-	if err != nil {
-		return fmt.Errorf("authorize pending client tool: %w", err)
-	}
-	if len(authorized) < 2 || len(authorized[1].Rows) != 1 {
-		return agui.ErrPendingToolNotFound
-	}
-	var resolution pendingToolResolution
-	if json.Unmarshal(authorized[1].Rows[0], &resolution) != nil || resolution.Status == "" {
-		return errors.New("invalid pending client tool record")
-	}
-	encoded := bytes.TrimSpace(result)
-	if len(encoded) == 0 || len(encoded) > maximumToolResult || !jsontext.Value(encoded).IsValid() || encoded[0] != '{' {
-		return errors.New("invalid client tool result")
-	}
-	if resolution.Status == "resolved" {
-		if strings.TrimSpace(resolution.ResultJSON) == string(encoded) {
-			return nil
-		}
-		return agui.ErrPendingToolNotFound
-	}
-	if resolution.Status != "pending" {
-		return errors.New("invalid pending client tool status")
-	}
-	results, err := p.db.Run(
-		ctx,
-		Statement{
-			SQL: `UPDATE pending_client_tools SET result_json = ?, status = 'resolved'
-			WHERE app_name = ? AND user_id = ? AND thread_id = ? AND call_id = ? AND status = 'pending' AND expires_at > ?`,
-			Params: []any{string(encoded), app, identity.UserID, thread, callID, now.UnixMilli()},
-		},
-	)
-	if err != nil {
-		return fmt.Errorf("resolve pending client tool: %w", err)
-	}
-	if len(results) != 1 || results[0].Meta.Changes != 1 {
-		return agui.ErrPendingToolNotFound
-	}
-	return nil
-}
-
-func (p *PendingStore) Take(ctx context.Context, identity auth.Identity, app, thread, callID string) (*genai.FunctionResponse, error) {
-	if p == nil || p.db == nil || identity.Public || !validScope(agui.ToolScope{AppName: app, UserID: identity.UserID, ThreadID: thread}) || !agui.ClientCallID.MatchString(callID) {
-		return nil, agui.ErrPendingToolNotFound
-	}
-	now := p.now().UTC()
-	results, err := p.db.Run(
-		ctx,
-		Statement{SQL: `SELECT tool_name, args_json, result_json FROM pending_client_tools
-			WHERE app_name = ? AND user_id = ? AND thread_id = ? AND call_id = ? AND status = 'resolved' AND expires_at > ?`, Params: []any{app, identity.UserID, thread, callID, now.UnixMilli()}},
-		Statement{SQL: `DELETE FROM pending_client_tools
-			WHERE app_name = ? AND user_id = ? AND thread_id = ? AND call_id = ? AND status = 'resolved' AND expires_at > ?`, Params: []any{app, identity.UserID, thread, callID, now.UnixMilli()}},
-	)
-	if err != nil {
-		return nil, fmt.Errorf("consume pending client tool: %w", err)
-	}
-	if len(results) < 2 || len(results[0].Rows) != 1 || results[1].Meta.Changes != 1 {
-		return nil, agui.ErrPendingToolNotFound
-	}
-	var row pendingToolRow
-	if err := json.Unmarshal(results[0].Rows[0], &row); err != nil {
-		return nil, errors.New("invalid pending client tool record")
-	}
-	return row.functionResponse(callID)
-}
-
 // ClaimBatch atomically authorizes, resolves, and consumes every result. One
 // DELETE ... RETURNING statement is the claim: its count guard makes a missing,
 // malformed-scope, conflicting, or already-consumed row delete nothing, while
@@ -328,10 +240,7 @@ func (p *PendingStore) ClaimBatch(ctx context.Context, identity auth.Identity, s
 	}
 	responses := make([]*genai.FunctionResponse, 0, len(submitted))
 	for _, result := range submitted {
-		row, ok := rowsByCall[result.CallID]
-		if !ok {
-			return nil, errors.New("invalid pending client tool claim")
-		}
+		row := rowsByCall[result.CallID]
 		if row.Status == "pending" {
 			row.ResultJSON = string(resultsByCall[result.CallID])
 		} else if row.Status != "resolved" || row.ResultJSON != string(resultsByCall[result.CallID]) {

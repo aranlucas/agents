@@ -112,7 +112,7 @@ func TestHandlerWiresArtifactServiceIntoRunner(t *testing.T) {
 	sawArtifacts, savedVersion := false, int64(-1)
 	handler, err := NewEntryHandler(agentruntime.Entry{
 		Route: "resume", AppName: "resume_agent", Agent: newArtifactAgent(t, &sawArtifacts, &savedVersion),
-		Public: true, Timeout: 5 * time.Second,
+		Timeout: 5 * time.Second,
 	}, newFakeSessionService(),
 		WithIDGenerator(&fakeIDs{}),
 		WithStreamSmoothing(config.StreamSmoothing{Enabled: false}),
@@ -142,7 +142,7 @@ func TestStatelessHandlerDropsArtifactService(t *testing.T) {
 	sawArtifacts, savedVersion := true, int64(0)
 	handler, err := NewStatelessEntryHandler(agentruntime.Entry{
 		Route: "resume", AppName: "resume_agent", Agent: newArtifactAgent(t, &sawArtifacts, &savedVersion),
-		Public: true, Timeout: 5 * time.Second,
+		Timeout: 5 * time.Second,
 	}, WithIDGenerator(&fakeIDs{}), WithArtifacts(artifact.InMemoryService()))
 	if err != nil {
 		t.Fatal(err)

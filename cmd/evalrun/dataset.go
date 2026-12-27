@@ -1,8 +1,3 @@
-// Package main implements a Go-native eval runner: it builds each agent
-// in-process with whatever inference providers are locally available, runs
-// it over that agent's restored rubric dataset, and grades the resulting
-// trace with local structural checks (tool-call sequencing, argument
-// presence, response-text rules) — no GCP project or ADC required.
 package main
 
 import (

@@ -1,11 +1,9 @@
 package travel
 
 import (
-	"iter"
+	"regexp"
 	"strings"
 	"testing"
-
-	"google.golang.org/adk/v2/session"
 )
 
 func TestWriteItineraryStreamsBodyAndFlightsState(t *testing.T) {
@@ -86,30 +84,17 @@ func TestAddDayRejectsHeadingHiddenInTheme(t *testing.T) {
 	}
 }
 
-func TestStringInterestsAreRejected(t *testing.T) {
-	state := StateDefaults()
-	state["interests"] = "food, museums"
-	if decoded := readState(travelState(state)); len(decoded.Interests) != 0 {
-		t.Fatalf("interests = %#v", decoded.Interests)
+// Every {placeholder} in the prompt is filled from session state, so each one
+// needs a key in the defaults; a missing key would fail the run or show a blank.
+func TestInstructionPlaceholdersAreAllStateDefaults(t *testing.T) {
+	defaults := StateDefaults()
+	placeholders := regexp.MustCompile(`\{(\w+)\}`).FindAllStringSubmatch(Instruction, -1)
+	if len(placeholders) == 0 {
+		t.Fatal("instruction has no state placeholders")
 	}
-}
-
-type travelState map[string]any
-
-func (s travelState) Get(key string) (any, error) {
-	value, ok := s[key]
-	if !ok {
-		return nil, session.ErrStateKeyNotExist
-	}
-	return value, nil
-}
-
-func (s travelState) All() iter.Seq2[string, any] {
-	return func(yield func(string, any) bool) {
-		for key, value := range s {
-			if !yield(key, value) {
-				return
-			}
+	for _, match := range placeholders {
+		if _, ok := defaults[match[1]]; !ok {
+			t.Errorf("instruction placeholder {%s} has no state default", match[1])
 		}
 	}
 }

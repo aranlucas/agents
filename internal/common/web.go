@@ -27,15 +27,6 @@ type WebLoader struct {
 }
 
 func NewWebLoader(client *HTTPClient, maxText int) *WebLoader {
-	if client == nil {
-		client = NewHTTPClient(20*time.Second, defaultMaxBody)
-	}
-	if client.MaxBody <= 0 {
-		client.MaxBody = defaultMaxBody
-	}
-	if maxText <= 0 {
-		maxText = 100_000
-	}
 	return &WebLoader{client: client, resolver: net.DefaultResolver, maxText: maxText}
 }
 

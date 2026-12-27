@@ -21,7 +21,6 @@ import (
 	"github.com/aranlucas/agents/internal/auth"
 	"github.com/aranlucas/agents/internal/auth/authtest"
 	"github.com/aranlucas/agents/internal/config"
-	"github.com/aranlucas/agents/internal/storage"
 	"google.golang.org/adk/v2/agent"
 
 	"google.golang.org/adk/v2/agent/llmagent"
@@ -29,6 +28,19 @@ import (
 	"google.golang.org/adk/v2/session"
 	"google.golang.org/genai"
 )
+
+func TestRunRejectsDevelopmentProfileOnRailway(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("APP_ENV", "development")
+	t.Setenv("RAILWAY_SERVICE_ID", "test-service")
+	t.Setenv("GROQ_API_KEY", "")
+	t.Setenv("ZEROROUTER_API_KEY", "")
+
+	err := Run(t.Context())
+	if err == nil || !strings.Contains(err.Error(), "APP_ENV must be production on Railway") {
+		t.Fatalf("expected Railway profile rejection at startup, got %v", err)
+	}
+}
 
 func TestGatewayMountsEveryRegistryEntry(t *testing.T) {
 	routes := []string{"travel", "research"}
@@ -120,7 +132,6 @@ func newGateway(t *testing.T) http.Handler {
 		Route:   "public",
 		AppName: publicAppName,
 		Agent:   newStubAgent(t, publicAppName),
-		Public:  true,
 		Timeout: 5 * time.Second,
 	})
 	if err != nil {
@@ -128,13 +139,11 @@ func newGateway(t *testing.T) http.Handler {
 	}
 	sessions := session.InMemoryService()
 	// assertRoute's POST fixture body always carries threadId
-	// "route-test-thread"; pre-create the matching session (public/
-	// anonymous identity, so the session user ID is "anon:<threadId>",
-	// see effectiveUserID in internal/agui/handler.go) so
-	// /public/agents/state exercises its normal "thread exists" path
-	// instead of the missing-thread defaults path.
+	// "route-test-thread"; pre-create the matching session for the user that
+	// acceptingVerifier signs in, so /public/agents/state exercises its
+	// normal "thread exists" path instead of the missing-thread defaults path.
 	if _, err := sessions.Create(t.Context(), &session.CreateRequest{
-		AppName: publicAppName, UserID: "anon:route-test-thread", SessionID: "route-test-thread",
+		AppName: publicAppName, UserID: "user-a", SessionID: "route-test-thread",
 	}); err != nil {
 		t.Fatalf("seed route-test-thread session: %v", err)
 	}
@@ -143,6 +152,7 @@ func newGateway(t *testing.T) http.Handler {
 	handler, err := New(cfg, Dependencies{
 		Registry: registry,
 		Sessions: sessions,
+		Verifier: acceptingVerifier{},
 		Database: fakeHealth{},
 		Now:      time.Now,
 	})
@@ -157,17 +167,23 @@ func TestGatewayRegistersOnlyScopedStateRoutes(t *testing.T) {
 	assertRoute(t, h, http.MethodGet, "/info", http.StatusOK)
 	assertRoute(t, h, http.MethodGet, "/public/health", http.StatusOK)
 	assertRoute(t, h, http.MethodGet, "/public/agui/capabilities", http.StatusOK)
-	assertSuggestionRoute(t, h, "/agent/public/run", "", http.StatusOK)
-	assertSuggestionRoute(t, h, "/agent/public/connect", "", http.StatusOK)
-	assertRoute(t, h, http.MethodPost, "/agent/public/stop/route-test-thread", http.StatusOK)
-	assertSuggestionRoute(t, h, "/agent/public/suggest", "", http.StatusOK)
-	assertRoute(t, h, http.MethodPost, "/public/agents/state", http.StatusOK)
+	assertSuggestionRoute(t, h, "/agent/public/run", "test", http.StatusOK)
+	assertSuggestionRoute(t, h, "/agent/public/connect", "test", http.StatusOK)
+	assertRouteAs(t, h, http.MethodPost, "/agent/public/stop/route-test-thread", "test", http.StatusOK)
+	assertSuggestionRoute(t, h, "/agent/public/suggest", "test", http.StatusOK)
+	assertRouteAs(t, h, http.MethodPost, "/public/agents/state", "test", http.StatusOK)
 	assertRoute(t, h, http.MethodPost, "/agents/state", http.StatusNotFound)
+	// Only metadata is anonymous. Every agent route needs a token.
+	assertSuggestionRoute(t, h, "/agent/public/run", "", http.StatusUnauthorized)
+	assertSuggestionRoute(t, h, "/agent/public/suggest", "", http.StatusUnauthorized)
+	assertRoute(t, h, http.MethodPost, "/agent/public/stop/route-test-thread", http.StatusUnauthorized)
+	assertRoute(t, h, http.MethodPost, "/public/agents/state", http.StatusUnauthorized)
+	assertRoute(t, h, http.MethodPost, "/public/agui", http.StatusUnauthorized)
 }
 
 func TestGatewayRejectsUnauthenticatedNonPublicRoute(t *testing.T) {
 	registry, err := agentruntime.NewRegistry(agentruntime.Entry{
-		Route: "travel", AppName: "travel_agent", Agent: newStubAgent(t, "travel_agent"), Public: false, Timeout: 5 * time.Second,
+		Route: "travel", AppName: "travel_agent", Agent: newStubAgent(t, "travel_agent"), Timeout: 5 * time.Second,
 	})
 	if err != nil {
 		t.Fatalf("build registry: %v", err)
@@ -330,7 +346,7 @@ func (f *fakeKrogerTokens) Claims(_ context.Context, token string) (auth.Claims,
 	if !ok {
 		return auth.Claims{}, errors.New("invalid token")
 	}
-	return auth.Claims{Subject: subject, Scopes: []string{KrogerScope}}, nil
+	return auth.Claims{Subject: subject}, nil
 }
 
 func newKrogerTokens() *fakeKrogerTokens {
@@ -516,7 +532,7 @@ func TestGatewayRootHealthChecksDatabaseWithoutCredentials(t *testing.T) {
 
 func TestGatewayRootHealthReportsDegradedOnFailingCheck(t *testing.T) {
 	registry, err := agentruntime.NewRegistry(agentruntime.Entry{
-		Route: "public", AppName: publicAppName, Agent: newStubAgent(t, publicAppName), Public: true, Timeout: 5 * time.Second,
+		Route: "public", AppName: publicAppName, Agent: newStubAgent(t, publicAppName), Timeout: 5 * time.Second,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -536,11 +552,19 @@ func TestGatewayRootHealthReportsDegradedOnFailingCheck(t *testing.T) {
 
 func assertRoute(t *testing.T, h http.Handler, method, path string, want int) {
 	t.Helper()
+	assertRouteAs(t, h, method, path, "", want)
+}
+
+func assertRouteAs(t *testing.T, h http.Handler, method, path, token string, want int) {
+	t.Helper()
 	var body io.Reader
 	if method == http.MethodPost {
 		body = strings.NewReader(`{"threadId":"route-test-thread"}`)
 	}
 	req := httptest.NewRequestWithContext(t.Context(), method, path, body)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
 	rr := httptest.NewRecorder()
 	h.ServeHTTP(rr, req)
 	if rr.Code != want {
@@ -571,21 +595,12 @@ func TestSessionChecksShoppingOwner(t *testing.T) {
 }
 
 func TestGatewayCanRunImmediatelyAfterInterruptedDeployment(t *testing.T) {
-	db, err := storage.Open(filepath.Join(t.TempDir(), "sessions.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	if err := db.Migrate(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	sessions, err := db.NewSessionService()
-	if err != nil {
-		t.Fatal(err)
-	}
+	db, sessions := openMigratedDB(t, filepath.Join(t.TempDir(), "sessions.db"))
 	a := newStubAgent(t, "travel_agent")
-	key := agui.ActiveRunKey{AppName: a.Name(), UserID: "user-a", ThreadID: "interrupted"}
-	if err := sessions.BeginActiveRun(t.Context(), key, "previous", time.Now().Add(4*time.Minute)); err != nil {
+	// A previous gateway version left a live lease row behind.
+	if _, err := db.SQL().ExecContext(t.Context(),
+		"INSERT INTO agui_active_runs VALUES (?, 'user-a', 'interrupted', 'previous', 'active', 0, 1, 1, ?)",
+		a.Name(), time.Now().Add(4*time.Minute).UnixMilli()); err != nil {
 		t.Fatal(err)
 	}
 	registry, err := agentruntime.NewRegistry(agentruntime.Entry{Route: "travel", AppName: a.Name(), Agent: a})

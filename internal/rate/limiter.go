@@ -30,9 +30,6 @@ type ProviderLimiter struct {
 
 // NewProviderLimiter constructs a distributed fixed-window limiter.
 func NewProviderLimiter(db *storage.DB, clock Clock) *ProviderLimiter {
-	if clock == nil {
-		clock = time.Now
-	}
 	return &ProviderLimiter{db: db, clock: clock}
 }
 

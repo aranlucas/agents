@@ -35,9 +35,8 @@ type Statement struct {
 // Result contains the rows (one JSON object per row, keyed by column name)
 // and the number of rows the statement itself changed.
 type Result struct {
-	Rows    []jsontext.Value
-	Success bool
-	Meta    struct {
+	Rows []jsontext.Value
+	Meta struct {
 		Changes int64
 	}
 }
@@ -112,7 +111,6 @@ func (d *DB) Run(ctx context.Context, statements ...Statement) ([]Result, error)
 			return nil, fmt.Errorf("statement %d: %w", index, err)
 		}
 		results[index].Rows = rows
-		results[index].Success = true
 		// changes() still reports the last write after a read, so only trust
 		// it when the connection's total moved during this statement.
 		var nextTotal, changes int64
@@ -167,13 +165,11 @@ func queryRows(ctx context.Context, tx *sql.Tx, statement Statement) ([]jsontext
 	return encoded, rows.Err()
 }
 
-// SessionService is ADK's GORM session service on this database, extended
-// with the AG-UI active-run store (agui.ActiveRunStore) that the gateway's
-// runner discovers by type assertion.
+// SessionService is ADK's GORM session service on this database. It also
+// removes the gateway's own rows for a thread when the session is deleted.
 type SessionService struct {
 	session.Service
-	db  StatementRunner
-	now func() time.Time
+	db StatementRunner
 }
 
 // NewSessionService returns the session service. Its ADK tables (sessions,
@@ -183,12 +179,12 @@ func (d *DB) NewSessionService() (*SessionService, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &SessionService{Service: adk, db: d, now: time.Now}, nil
+	return &SessionService{Service: adk, db: d}, nil
 }
 
 // Delete removes a session and everything the gateway keeps for its thread:
-// artifacts, pending client-tool calls, and active-run rows (their events
-// cascade). The session goes last, so after a failure the thread is still
+// artifacts, pending client-tool calls, and the rows that older gateways left
+// in the retired active-run tables (their events cascade). The session goes last, so after a failure the thread is still
 // listed and can be deleted again. Deleting a missing session is not an error.
 func (s *SessionService) Delete(ctx context.Context, req *session.DeleteRequest) error {
 	scope := []any{req.AppName, req.UserID, req.SessionID}
@@ -231,13 +227,3 @@ type gormLogWriter struct{}
 func (gormLogWriter) Printf(format string, args ...any) {
 	fmt.Fprintf(os.Stderr, format+"\n", args...)
 }
-
-// Liveness verifies that the database accepts a bounded query.
-func (d *DB) Liveness(ctx context.Context) error {
-	_, err := d.Run(ctx, Statement{SQL: "SELECT 1 AS ok"})
-	return err
-}
-
-// Health is the readiness check: every migration applied and every required
-// table present.
-func (d *DB) Health(ctx context.Context) error { return d.SchemaHealth(ctx) }

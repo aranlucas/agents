@@ -40,12 +40,7 @@ func TestKrogerMCPUsesOnlyRequestScopedToken(t *testing.T) {
 	}))
 	t.Cleanup(httpServer.Close)
 	kroger := NewKroger(httpServer.Client(), httpServer.URL)
-	ctx, closeMCP := mcpruntime.WithScope(t.Context())
-	t.Cleanup(func() {
-		if err := closeMCP(); err != nil {
-			t.Error(err)
-		}
-	})
+	ctx := scopedMCPContext(t)
 	for _, token := range []string{"token-a", "token-b"} {
 		state := groceryState{"temp:kroger_token": token}
 		tools, err := kroger.Tools(groceryReadonlyContext{Context: ctx, state: state})

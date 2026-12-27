@@ -2,7 +2,6 @@ package agentruntime
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -18,7 +17,6 @@ type Entry struct {
 	AppName       string
 	Agent         agent.Agent
 	StateDefaults func() map[string]any
-	Public        bool
 	Timeout       time.Duration
 	Health        func(context.Context) error
 }
@@ -48,9 +46,6 @@ func NewRegistry(entries ...Entry) (*Registry, error) {
 }
 
 func (r *Registry) Lookup(route string) (Entry, error) {
-	if r == nil {
-		return Entry{}, errors.New("agent registry is required")
-	}
 	route = strings.Trim(strings.TrimSpace(route), "/")
 	entry, ok := r.entries[route]
 	if !ok {
@@ -63,9 +58,6 @@ func (r *Registry) Lookup(route string) (Entry, error) {
 // construction remains filesystem-independent; this method only enumerates
 // entries that callers supplied to NewRegistry.
 func (r *Registry) Entries() []Entry {
-	if r == nil {
-		return nil
-	}
 	routes := slices.Sorted(maps.Keys(r.entries))
 	entries := make([]Entry, 0, len(routes))
 	for _, route := range routes {

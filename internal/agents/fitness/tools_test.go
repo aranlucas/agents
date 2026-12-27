@@ -10,7 +10,7 @@ import (
 
 type fakeActivityRepository struct{}
 
-func (fakeActivityRepository) Sync(context.Context, string, string, []fitnessdata.Activity, time.Time) (fitnessdata.SyncResult, error) {
+func (fakeActivityRepository) Record(context.Context, string, string, []fitnessdata.Activity, time.Time, fitnessdata.Mode) (fitnessdata.SyncResult, error) {
 	return fitnessdata.SyncResult{}, nil
 }
 

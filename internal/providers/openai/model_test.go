@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/aranlucas/agents/internal/config"
+	"github.com/aranlucas/agents/internal/providererrors"
 	"github.com/aranlucas/agents/internal/rate"
 	"github.com/google/jsonschema-go/jsonschema"
 	"google.golang.org/adk/v2/model"
@@ -69,9 +70,8 @@ func TestGenerateContentUsesADKResponsesProvider(t *testing.T) {
 		if request["model"] != "test-model" {
 			t.Fatalf("model = %#v", request["model"])
 		}
-		reasoning, _ := request["reasoning"].(map[string]any)
-		if reasoning["effort"] != "low" {
-			t.Fatalf("reasoning = %#v", request["reasoning"])
+		if request["reasoning"] != nil {
+			t.Fatalf("reasoning = %#v, want none requested", request["reasoning"])
 		}
 		if request["instructions"] != "system" {
 			t.Fatalf("instructions = %#v", request["instructions"])
@@ -95,7 +95,6 @@ func TestGenerateContentUsesADKResponsesProvider(t *testing.T) {
 	defer server.Close()
 
 	provider := testProvider("primary", server.URL+"/v1")
-	provider.ReasoningEffort = "low"
 	request := toolRequest()
 	request.Model = "must-not-override-provider-policy"
 	request.Config.SystemInstruction = genai.NewContentFromText("system", "system")
@@ -357,7 +356,7 @@ func TestGenerateContentRejectsMalformedToolArguments(t *testing.T) {
 		t.Fatalf("responses/errors = %#v/%v", responses, errs)
 	}
 	providerErr, ok := errors.AsType[*ProviderError](errs[0])
-	if !ok || providerErr.Kind != ProviderErrorResponseSchema {
+	if !ok || providerErr.Kind != providererrors.ResponseSchema {
 		t.Fatalf("error = %#v", errs[0])
 	}
 }
@@ -379,7 +378,7 @@ func TestGenerateContentClassifiesProviderNotFound(t *testing.T) {
 	if !ok {
 		t.Fatalf("error = %T, want ProviderError", errs[0])
 	}
-	if providerError.Provider != "zerorouter" || providerError.Model != "test-model" || providerError.Status != http.StatusNotFound || providerError.Kind != ProviderErrorNotFound || !providerError.Retryable {
+	if providerError.Provider != "zerorouter" || providerError.Model != "test-model" || providerError.Status != http.StatusNotFound || providerError.Kind != providererrors.NotFound || !providerError.Retryable {
 		t.Fatalf("provider error = %#v", providerError)
 	}
 	if got := providerError.Error(); got != "provider zerorouter could not find model test-model (HTTP 404)" {
@@ -551,27 +550,6 @@ func TestFirstContentTimeoutDoesNotFallbackOnCallerCancellation(t *testing.T) {
 	}
 	if len(adapter.circuits) != 0 {
 		t.Fatalf("caller cancellation changed provider circuits: %#v", adapter.circuits)
-	}
-}
-
-func TestGenerateContentRequestsNoReasoning(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var request map[string]any
-		if err := json.UnmarshalRead(r.Body, &request); err != nil {
-			t.Fatal(err)
-		}
-		reasoning, _ := request["reasoning"].(map[string]any)
-		if reasoning["effort"] != "none" || reasoning["exclude"] == true {
-			t.Fatalf("reasoning = %#v; want reasoning disabled, not hidden", reasoning)
-		}
-		writeJSON(w, textResponse("hello"))
-	}))
-	defer server.Close()
-	provider := testProvider("zerorouter", server.URL)
-	provider.ReasoningEffort = "none"
-	responses, errs := collect(New(provider, server.Client(), allowLimiter{}).GenerateContent(t.Context(), &model.LLMRequest{Contents: genai.Text("hello")}, false))
-	if len(errs) != 0 || len(responses) != 1 {
-		t.Fatalf("responses/errors = %#v/%v", responses, errs)
 	}
 }
 

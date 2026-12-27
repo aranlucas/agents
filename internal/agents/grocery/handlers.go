@@ -2,10 +2,10 @@ package grocery
 
 import (
 	"errors"
-	"math"
 	"net/url"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/aranlucas/agents/internal/agentruntime"
 
@@ -65,16 +65,12 @@ func SetShoppingList(ctx agent.Context, input ShoppingListArgs) (Result, error) 
 	if err != nil || !result.OK {
 		return result, err
 	}
-	if err := ctx.State().Set("shopping_list", state.ShoppingList); err != nil {
-		return Result{}, err
-	}
-	if err := ctx.State().Set("list_title", state.ListTitle); err != nil {
-		return Result{}, err
-	}
-	if err := ctx.State().Set("product_matches", state.ProductMatches); err != nil {
-		return Result{}, err
-	}
-	if err := ctx.State().Set("status", state.Status); err != nil {
+	if err := agentruntime.SetState(ctx.State(), map[string]any{
+		"shopping_list":   state.ShoppingList,
+		"list_title":      state.ListTitle,
+		"product_matches": state.ProductMatches,
+		"status":          state.Status,
+	}); err != nil {
 		return Result{}, err
 	}
 	return result, nil
@@ -82,7 +78,7 @@ func SetShoppingList(ctx agent.Context, input ShoppingListArgs) (Result, error) 
 
 func setShoppingList(state *GroceryState, input ShoppingListArgs) (Result, error) {
 	title := strings.TrimSpace(input.Title)
-	if len(title) > 120 {
+	if utf8.RuneCountInString(title) > 120 {
 		return groceryFailure("invalid_list_title", "the shopping-list title cannot exceed 120 characters"), nil
 	}
 	// A null list from the model must still reach the app as an array.
@@ -115,7 +111,7 @@ func normalizeRecipeDraft(recipe *RecipeDraft) error {
 	recipe.Description = strings.TrimSpace(recipe.Description)
 	recipe.Servings = strings.TrimSpace(recipe.Servings)
 	recipe.Notes = strings.TrimSpace(recipe.Notes)
-	if recipe.Title == "" || len(recipe.Title) > 200 || len(recipe.Description) > 4_000 || len(recipe.Servings) > 100 || len(recipe.Notes) > 10_000 || len(recipe.Ingredients) == 0 || len(recipe.Ingredients) > 200 || len(recipe.Steps) == 0 || len(recipe.Steps) > 100 || len(recipe.Tags) > 30 {
+	if recipe.Title == "" || utf8.RuneCountInString(recipe.Title) > 200 || len(recipe.Description) > 4_000 || len(recipe.Servings) > 100 || len(recipe.Notes) > 10_000 || len(recipe.Ingredients) == 0 || len(recipe.Ingredients) > 200 || len(recipe.Steps) == 0 || len(recipe.Steps) > 100 || len(recipe.Tags) > 30 {
 		return errors.New("a recipe needs a title, ingredients, and steps within the allowed size")
 	}
 	for index := range recipe.Ingredients {
@@ -163,7 +159,7 @@ func setProductMatches(state *GroceryState, input ProductMatchesArgs) (Result, e
 		return groceryFailure("product_matches_too_large", "product matches cannot exceed 100 items"), nil
 	}
 	for _, item := range input.Items {
-		if strings.TrimSpace(item.Query) == "" || len(item.Query) > 100 || strings.TrimSpace(item.Name) == "" || len(item.Name) > 500 || !upcPattern.MatchString(item.UPC) || math.IsNaN(item.Price) || math.IsInf(item.Price, 0) || item.Price < 0 || item.Price > 1_000_000 || len(item.Size) > 100 || !validKrogerImageURL(item.ImageURL) {
+		if strings.TrimSpace(item.Query) == "" || len(item.Query) > 100 || strings.TrimSpace(item.Name) == "" || len(item.Name) > 500 || !upcPattern.MatchString(item.UPC) || item.Price < 0 || item.Price > 1_000_000 || len(item.Size) > 100 || !validKrogerImageURL(item.ImageURL) {
 			return groceryFailure("invalid_product_match", "product match query, name, UPC, image URL, price, or size is invalid"), nil
 		}
 	}
@@ -212,10 +208,10 @@ func SetMealPlan(ctx agent.Context, input MealPlanArgs) (Result, error) {
 	if err != nil || !result.OK {
 		return result, err
 	}
-	if err := ctx.State().Set("meal_plan", state.MealPlan); err != nil {
-		return Result{}, err
-	}
-	if err := ctx.State().Set("status", state.Status); err != nil {
+	if err := agentruntime.SetState(ctx.State(), map[string]any{
+		"meal_plan": state.MealPlan,
+		"status":    state.Status,
+	}); err != nil {
 		return Result{}, err
 	}
 	return result, nil
@@ -255,10 +251,10 @@ func MarkListReady(ctx agent.Context, input ReadyArgs) (Result, error) {
 	if err != nil || !result.OK {
 		return result, err
 	}
-	if err := ctx.State().Set("status", state.Status); err != nil {
-		return Result{}, err
-	}
-	if err := ctx.State().Set("review_summary", state.ReviewSummary); err != nil {
+	if err := agentruntime.SetState(ctx.State(), map[string]any{
+		"status":         state.Status,
+		"review_summary": state.ReviewSummary,
+	}); err != nil {
 		return Result{}, err
 	}
 	return result, nil
@@ -280,7 +276,7 @@ func validateCart(items []CartItem) error {
 		return errors.New("cart cannot exceed 500 items")
 	}
 	for _, item := range items {
-		if strings.TrimSpace(item.Name) == "" || len(item.Name) > 500 || item.Quantity < 1 || item.Quantity > 1000 || math.IsNaN(item.Price) || math.IsInf(item.Price, 0) || item.Price < 0 || item.Price > 1_000_000 || !upcPattern.MatchString(item.UPC) {
+		if strings.TrimSpace(item.Name) == "" || len(item.Name) > 500 || item.Quantity < 1 || item.Quantity > 1000 || item.Price < 0 || item.Price > 1_000_000 || !upcPattern.MatchString(item.UPC) {
 			return errors.New("cart item name, quantity, price, or UPC is invalid")
 		}
 	}

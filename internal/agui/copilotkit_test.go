@@ -76,108 +76,16 @@ func testCopilotKitRuntimeWithSessions(t *testing.T, llm model.LLM, sessions ses
 		t.Fatal(err)
 	}
 	registry, err := agentruntime.NewRegistry(agentruntime.Entry{
-		Route: "resume", AppName: "resume_agent", Agent: agent, Public: true, Timeout: 5 * time.Second,
+		Route: "resume", AppName: "resume_agent", Agent: agent, Timeout: 5 * time.Second,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	store, _ := sessions.(ActiveRunStore)
-	runtime, err := NewCopilotKitRuntime(registry, sessions, store, func(string) string { return "resume" }, WithStreamSmoothing(config.StreamSmoothing{Enabled: false, CharsPerChunk: 64}))
+	runtime, err := NewCopilotKitRuntime(registry, sessions, WithStreamSmoothing(config.StreamSmoothing{Enabled: false, CharsPerChunk: 64}))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return runtime
-}
-
-type sharedActiveRunStore struct {
-	mu   sync.Mutex
-	runs map[ActiveRunKey]*ActiveRunSnapshot
-}
-
-func newSharedActiveRunStore() *sharedActiveRunStore {
-	return &sharedActiveRunStore{runs: make(map[ActiveRunKey]*ActiveRunSnapshot)}
-}
-
-func (s *sharedActiveRunStore) BeginActiveRun(_ context.Context, key ActiveRunKey, runID string, _ time.Time) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if existing := s.runs[key]; existing != nil && !existing.Finished {
-		return ErrActiveRunExists
-	}
-	s.runs[key] = &ActiveRunSnapshot{RunID: runID}
-	return nil
-}
-
-func (s *sharedActiveRunStore) AppendActiveRunEvent(_ context.Context, key ActiveRunKey, runID string, index int64, encoded []byte, terminal bool) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	run := s.runs[key]
-	if run == nil || run.RunID != runID || run.Finished || int64(len(run.Events)) != index {
-		return ErrActiveRunNotFound
-	}
-	run.Events = append(run.Events, bytes.Clone(encoded))
-	run.Finished = terminal
-	return nil
-}
-
-func (s *sharedActiveRunStore) CurrentActiveRun(_ context.Context, key ActiveRunKey) (*ActiveRunSnapshot, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	run := s.runs[key]
-	if run == nil || run.Finished {
-		return nil, ErrActiveRunNotFound
-	}
-	return cloneActiveRunSnapshot(run), nil
-}
-
-func (s *sharedActiveRunStore) LoadActiveRun(_ context.Context, key ActiveRunKey, runID string, fromEvent int64) (*ActiveRunSnapshot, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	run := s.runs[key]
-	if run == nil || run.RunID != runID {
-		return nil, ErrActiveRunNotFound
-	}
-	cloned := cloneActiveRunSnapshot(run)
-	if fromEvent < 0 {
-		cloned.Events = nil
-	} else if fromEvent <= int64(len(cloned.Events)) {
-		cloned.Events = cloned.Events[fromEvent:]
-	}
-	return cloned, nil
-}
-
-func (s *sharedActiveRunStore) FinishActiveRun(_ context.Context, key ActiveRunKey, runID string, _ time.Time) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if run := s.runs[key]; run != nil && run.RunID == runID {
-		run.Finished = true
-	}
-	return nil
-}
-
-func (s *sharedActiveRunStore) RequestActiveRunStop(_ context.Context, key ActiveRunKey) (bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	run := s.runs[key]
-	if run == nil || run.Finished {
-		return false, nil
-	}
-	run.StopRequested = true
-	return true, nil
-}
-
-func cloneActiveRunSnapshot(run *ActiveRunSnapshot) *ActiveRunSnapshot {
-	cloned := *run
-	cloned.Events = make([][]byte, len(run.Events))
-	for index, encoded := range run.Events {
-		cloned.Events[index] = bytes.Clone(encoded)
-	}
-	return &cloned
-}
-
-type durableTestSessions struct {
-	session.Service
-	*sharedActiveRunStore
 }
 
 func TestCopilotKitRuntimeListsD1BackedThreads(t *testing.T) {
@@ -203,7 +111,7 @@ func TestCopilotKitRuntimeListsD1BackedThreads(t *testing.T) {
 
 	mux := http.NewServeMux()
 	runtime.Register(mux)
-	handler := auth.RequireIdentity(map[string]bool{}, mux, runtimeTestVerifier{})
+	handler := auth.RequireIdentity(nil, mux, runtimeTestVerifier{})
 	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/threads?agentId=resume", nil)
 	request.Header.Set("Authorization", "Bearer test")
 	recorder := httptest.NewRecorder()
@@ -238,7 +146,7 @@ func TestThreadListFailureLogsNoUserID(t *testing.T) {
 	runtime := testCopilotKitRuntimeWithSessions(t, &fakeReasoningModel{}, &erroringSessionService{err: errors.New("database is down")})
 	mux := http.NewServeMux()
 	runtime.Register(mux)
-	handler := auth.RequireIdentity(map[string]bool{}, mux, runtimeTestVerifier{})
+	handler := auth.RequireIdentity(nil, mux, runtimeTestVerifier{})
 	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/threads?agentId=resume", nil)
 	request.Header.Set("Authorization", "Bearer test")
 	recorder := httptest.NewRecorder()
@@ -443,125 +351,6 @@ func TestCopilotKitRuntimeRequestDisconnectDoesNotCancelActiveRun(t *testing.T) 
 	}
 }
 
-func TestCopilotKitRuntimeConnectReplaysAndFollowsRunOwnedByAnotherReplica(t *testing.T) {
-	model := &disconnectSurvivalModel{contexts: make(chan context.Context, 1), release: make(chan struct{})}
-	sessions := &durableTestSessions{Service: newFakeSessionService(), sharedActiveRunStore: newSharedActiveRunStore()}
-	owner := testCopilotKitRuntimeWithSessions(t, model, sessions)
-	follower := testCopilotKitRuntimeWithSessions(t, model, sessions)
-	ownerMux, followerMux := http.NewServeMux(), http.NewServeMux()
-	owner.Register(ownerMux)
-	follower.Register(followerMux)
-
-	runDone := make(chan *httptest.ResponseRecorder, 1)
-	go func() {
-		recorder := httptest.NewRecorder()
-		ownerMux.ServeHTTP(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/agent/resume/run", strings.NewReader(`{"threadId":"thread-cross-replica","runId":"run-cross-replica","messages":[{"id":"user-1","role":"user","content":"wait"}]}`)))
-		runDone <- recorder
-	}()
-	select {
-	case <-model.contexts:
-	case <-time.After(2 * time.Second):
-		t.Fatal("owner model did not start")
-	}
-	key := runKey{AppName: "resume_agent", AgentRoute: "resume", UserID: "anon:thread-cross-replica", ThreadID: "thread-cross-replica"}
-	if follower.runner.active.lookup(key) != nil {
-		t.Fatal("follower replica unexpectedly owned the run in process")
-	}
-
-	connectStarted := make(chan struct{})
-	connectDone := make(chan *httptest.ResponseRecorder, 1)
-	go func() {
-		recorder := httptest.NewRecorder()
-		followerMux.ServeHTTP(&headerSignalRecorder{ResponseRecorder: recorder, wroteHeader: connectStarted}, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/agent/resume/connect", strings.NewReader(`{"threadId":"thread-cross-replica","runId":"connect-cross-replica","messages":[]}`)))
-		connectDone <- recorder
-	}()
-	select {
-	case <-connectStarted:
-	case <-time.After(2 * time.Second):
-		t.Fatal("cross-replica connect did not start")
-	}
-	close(model.release)
-
-	select {
-	case run := <-runDone:
-		if run.Code != http.StatusOK {
-			t.Fatalf("owner run = %d %s", run.Code, run.Body.String())
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("owner run did not finish")
-	}
-	select {
-	case connect := <-connectDone:
-		frames := parseSSEFrames(t, connect.Body.Bytes())
-		assertAGUISequence(t, frames)
-		if !strings.Contains(connect.Body.String(), "Run survived reconnect.") || !strings.Contains(connect.Body.String(), "RUN_FINISHED") {
-			t.Fatalf("cross-replica replay = %s", connect.Body.String())
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("cross-replica connect did not reach terminal event")
-	}
-}
-
-type cancellationObservingModel struct {
-	started  chan struct{}
-	canceled chan struct{}
-}
-
-func (*cancellationObservingModel) Name() string { return "cancellation-observing-model" }
-
-func (*cancellationObservingModel) Capabilities() model.Capabilities { return model.Capabilities{} }
-
-func (m *cancellationObservingModel) GenerateContent(ctx context.Context, _ *model.LLMRequest, _ bool) iter.Seq2[*model.LLMResponse, error] {
-	return func(yield func(*model.LLMResponse, error) bool) {
-		close(m.started)
-		<-ctx.Done()
-		close(m.canceled)
-		yield(nil, ctx.Err())
-	}
-}
-
-func TestCopilotKitRuntimeStopCancelsRunOwnedByAnotherReplica(t *testing.T) {
-	model := &cancellationObservingModel{started: make(chan struct{}), canceled: make(chan struct{})}
-	sessions := &durableTestSessions{Service: newFakeSessionService(), sharedActiveRunStore: newSharedActiveRunStore()}
-	owner := testCopilotKitRuntimeWithSessions(t, model, sessions)
-	controller := testCopilotKitRuntimeWithSessions(t, model, sessions)
-	ownerMux, controllerMux := http.NewServeMux(), http.NewServeMux()
-	owner.Register(ownerMux)
-	controller.Register(controllerMux)
-
-	runDone := make(chan *httptest.ResponseRecorder, 1)
-	go func() {
-		recorder := httptest.NewRecorder()
-		ownerMux.ServeHTTP(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/agent/resume/run", strings.NewReader(`{"threadId":"thread-cross-stop","runId":"run-cross-stop","messages":[{"id":"user-1","role":"user","content":"wait"}]}`)))
-		runDone <- recorder
-	}()
-	select {
-	case <-model.started:
-	case <-time.After(2 * time.Second):
-		t.Fatal("owner model did not start")
-	}
-	stop := httptest.NewRecorder()
-	controllerMux.ServeHTTP(stop, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/agent/resume/stop/thread-cross-stop", nil))
-	if stop.Code != http.StatusOK || !strings.Contains(stop.Body.String(), `"stopped":true`) {
-		t.Fatalf("cross-replica stop = %d %s", stop.Code, stop.Body.String())
-	}
-	select {
-	case <-model.canceled:
-	case <-time.After(2 * time.Second):
-		t.Fatal("durable stop was not observed by owner replica")
-	}
-	select {
-	case run := <-runDone:
-		frames := parseSSEFrames(t, run.Body.Bytes())
-		assertAGUISequence(t, frames)
-		if !strings.Contains(run.Body.String(), "RUN_ERROR") {
-			t.Fatalf("stopped run = %s", run.Body.String())
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("stopped owner run did not finish")
-	}
-}
-
 func TestCopilotKitRuntimeTransportFailureReconnectsAndFollowsActiveRun(t *testing.T) {
 	model := &disconnectSurvivalModel{contexts: make(chan context.Context, 1), release: make(chan struct{})}
 	runtime := testCopilotKitRuntime(t, model)
@@ -675,5 +464,31 @@ func TestCopilotKitRuntimeStopCancelsAndConnectFollowsActiveRun(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("connect did not finish after stop")
+	}
+}
+
+func TestCopilotKitSuggestionsSkipTheSmoothingPassedToTheRuntime(t *testing.T) {
+	smoothing := config.StreamSmoothing{Enabled: true, Chunking: "line", CharsPerChunk: 8, ChunkDelay: 50 * time.Millisecond}
+	{
+		a, err := llmagent.New(llmagent.Config{Name: "resume_agent", Instruction: "test", Model: &fakeSuggestionToolModel{}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		registry, err := agentruntime.NewRegistry(agentruntime.Entry{Route: "resume", AppName: "resume_agent", Agent: a, Timeout: time.Second})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sessions := newFakeSessionService()
+		runtime, err := NewCopilotKitRuntime(registry, sessions, WithStreamSmoothing(smoothing))
+		if err != nil {
+			t.Fatal(err)
+		}
+		handler, ok := runtime.byRoute["resume"].suggestion().(*ADKHandler)
+		if !ok {
+			t.Fatalf("suggestion handler is %T", runtime.byRoute["resume"].suggestion())
+		}
+		if handler.smoothing.Enabled || handler.smoothing.ChunkDelay != 0 {
+			t.Fatalf("suggestions kept typewriter pacing: %+v", handler.smoothing)
+		}
 	}
 }

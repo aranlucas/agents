@@ -104,7 +104,7 @@ func TestMigrateIsIdempotentAndSchemaIsHealthy(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = db.Close() }()
-	if err := db.SchemaHealth(t.Context()); !errors.Is(err, ErrSchemaNotReady) {
+	if err := db.Health(t.Context()); !errors.Is(err, ErrSchemaNotReady) {
 		t.Fatalf("empty schema health = %v", err)
 	}
 	for range 2 {
@@ -118,7 +118,7 @@ func TestMigrateIsIdempotentAndSchemaIsHealthy(t *testing.T) {
 	if _, err := db.Run(t.Context(), Statement{SQL: "DELETE FROM schema_migrations WHERE version = ?", Params: []any{LatestMigrationVersion}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.SchemaHealth(t.Context()); !errors.Is(err, ErrSchemaNotReady) {
+	if err := db.Health(t.Context()); !errors.Is(err, ErrSchemaNotReady) {
 		t.Fatalf("schema health with a missing version = %v", err)
 	}
 }
@@ -128,7 +128,7 @@ func TestMigrationVersionsAreSortedFileNames(t *testing.T) {
 		if index > 0 && migrations[index-1].version >= item.version {
 			t.Fatalf("migration %q is not after %q", item.version, migrations[index-1].version)
 		}
-		if len(splitMigrationStatements(item.source)) == 0 {
+		if strings.TrimSpace(item.source) == "" {
 			t.Fatalf("migration %q has no statements", item.version)
 		}
 	}

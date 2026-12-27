@@ -30,12 +30,7 @@ type Specialists struct {
 }
 
 // Close releases the shared MCP connection after gateway requests finish.
-func (s *Specialists) Close() error {
-	if s.close != nil {
-		return s.close()
-	}
-	return nil
-}
+func (s *Specialists) Close() error { return s.close() }
 
 // BuildSpecialists builds every agent concurrently. The toolsets (for example
 // the AG-UI client-tool bridge) are attached to each.
@@ -96,10 +91,11 @@ func BuildSpecialists(ctx context.Context, rt *Runtime, toolsets ...tool.Toolset
 			return err
 		}
 		fitnessModel = m
-		if fitnessAgent, err = fitness.New(m, rt.Fitness, rt.Brave, toolsets...); err != nil {
+		withLog := append(append([]tool.Toolset{}, toolsets...), fitness.NewActivityLog(rt.Fitness, rt.Sessions, time.Now))
+		if fitnessAgent, err = fitness.New(m, rt.Fitness, rt.Brave, withLog...); err != nil {
 			return err
 		}
-		fitnessTaskAgent, err = fitness.NewTask(m, rt.Fitness, rt.Brave, toolsets...)
+		fitnessTaskAgent, err = fitness.NewTask(m, rt.Fitness, rt.Brave, withLog...)
 		return err
 	})
 	build("grocery agents", func() error {
@@ -118,7 +114,7 @@ func BuildSpecialists(ctx context.Context, rt *Runtime, toolsets ...tool.Toolset
 	if err != nil {
 		return nil, err
 	}
-	wellnessAgent, err := wellness.New(wellness.ModelSet{Coordinator: fitnessModel}, fitnessTaskAgent, groceryTaskAgent, toolsets...)
+	wellnessAgent, err := wellness.New(fitnessModel, fitnessTaskAgent, groceryTaskAgent, toolsets...)
 	if err != nil {
 		return nil, fmt.Errorf("build wellness agent: %w", err)
 	}

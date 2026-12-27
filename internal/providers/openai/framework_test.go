@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aranlucas/agents/internal/providererrors"
+
 	"google.golang.org/adk/v2/model/openaimodel"
 	"google.golang.org/genai"
 )
@@ -76,7 +78,7 @@ func TestFrameworkResponseFailureClassification(t *testing.T) {
 				t.Fatalf("responses/errors = %#v/%v", responses, errs)
 			}
 			failure, ok := errors.AsType[*ProviderError](errs[0])
-			if !ok || failure.Kind != ProviderErrorResponseSchema || !errors.Is(failure, openaimodel.ErrResponseFailed) {
+			if !ok || failure.Kind != providererrors.ResponseSchema || !errors.Is(failure, openaimodel.ErrResponseFailed) {
 				t.Fatalf("error = %#v", errs[0])
 			}
 			if strings.Contains(failure.Error(), "private provider details") {

@@ -75,7 +75,6 @@ type Provider struct {
 	API               ModelAPI
 	APIKey            string
 	Model             string
-	ReasoningEffort   string
 	RequestsPerMinute int
 	Fallbacks         []string
 	// FirstContentTimeout bounds the wait for text or a tool call, not reasoning.
@@ -165,9 +164,33 @@ var providerEnvs = []providerEnv{
 // every credential the full agent surface is built with, so a missing value
 // fails the deploy instead of the first request that needs it.
 func Load(getenv func(string) string) (Config, error) {
-	cfg, err := loadCommon(getenv, defaultGatewayPort)
+	environment, databasePath, err := LoadDatabase(getenv)
 	if err != nil {
 		return Config{}, err
+	}
+	port, err := loadPort(getenv, defaultGatewayPort)
+	if err != nil {
+		return Config{}, err
+	}
+	integrations, err := LoadIntegrations(getenv)
+	if err != nil {
+		return Config{}, err
+	}
+	providers := LoadProviders(getenv)
+	if err := overrideModelBaseURL(providers, env(getenv, "MODEL_BASE_URL"), environment); err != nil {
+		return Config{}, err
+	}
+	startupTrace, _ := strconv.ParseBool(env(getenv, "STARTUP_TRACE"))
+	cfg := Config{
+		Environment:  environment,
+		DatabasePath: databasePath,
+		HTTP:         HTTP{Port: port},
+		Stream:       loadStreamSmoothing(getenv),
+		Providers:    providers,
+		Integrations: integrations,
+		SentryDSN:    env(getenv, "SENTRY_DSN"),
+		Version:      env(getenv, "RAILWAY_GIT_COMMIT_SHA"),
+		StartupTrace: startupTrace,
 	}
 	if cfg.HTTP.Origins, err = loadOrigins(env(getenv, "ALLOWED_ORIGINS"), cfg.Environment); err != nil {
 		return Config{}, err
@@ -181,9 +204,6 @@ func Load(getenv func(string) string) (Config, error) {
 // LoadDatabase validates the minimal configuration needed by the migration
 // command.
 func LoadDatabase(getenv func(string) string) (Environment, string, error) {
-	if getenv == nil {
-		return "", "", errors.New("environment reader is required")
-	}
 	environment, err := loadEnvironment(getenv)
 	if err != nil {
 		return "", "", err
@@ -191,47 +211,9 @@ func LoadDatabase(getenv func(string) string) (Environment, string, error) {
 	return environment, envDefault(getenv, "DATABASE_PATH", defaultDatabasePath), nil
 }
 
-func loadCommon(getenv func(string) string, defaultPort string) (Config, error) {
-	environment, databasePath, err := LoadDatabase(getenv)
-	if err != nil {
-		return Config{}, err
-	}
-	port, err := loadPort(getenv, defaultPort)
-	if err != nil {
-		return Config{}, err
-	}
-	integrations, err := loadIntegrations(getenv)
-	if err != nil {
-		return Config{}, err
-	}
-	providers := LoadProviders(getenv)
-	if err := overrideModelBaseURL(providers, env(getenv, "MODEL_BASE_URL"), environment); err != nil {
-		return Config{}, err
-	}
-	startupTrace, _ := strconv.ParseBool(env(getenv, "STARTUP_TRACE"))
-	return Config{
-		Environment:  environment,
-		DatabasePath: databasePath,
-		HTTP:         HTTP{Port: port},
-		Stream:       loadStreamSmoothing(getenv),
-		Providers:    providers,
-		Integrations: integrations,
-		SentryDSN:    env(getenv, "SENTRY_DSN"),
-		Version:      env(getenv, "RAILWAY_GIT_COMMIT_SHA"),
-		StartupTrace: startupTrace,
-	}, nil
-}
-
 // LoadIntegrations reads agent endpoints and credentials without requiring
 // persistence, so local evaluation shares production defaults.
 func LoadIntegrations(getenv func(string) string) (Integrations, error) {
-	if getenv == nil {
-		return Integrations{}, errors.New("environment reader is required")
-	}
-	return loadIntegrations(getenv)
-}
-
-func loadIntegrations(getenv func(string) string) (Integrations, error) {
 	result := Integrations{
 		BraveAPIKey:         env(getenv, "BRAVE_API_KEY"),
 		KrogerMCPURL:        envDefault(getenv, "KROGER_MCP_URL", defaultKrogerMCPURL),
@@ -261,9 +243,6 @@ func loadPort(getenv func(string) string, fallback string) (string, error) {
 // production.
 func LoadProviders(getenv func(string) string) map[string]Provider {
 	providers := make(map[string]Provider)
-	if getenv == nil {
-		return providers
-	}
 	for _, item := range providerEnvs {
 		if key := env(getenv, item.key); key != "" {
 			providers[item.name] = Provider{Name: item.name, BaseURL: item.baseURL, API: item.api, APIKey: key}

@@ -58,7 +58,7 @@ func (e *replayAwareEmitter) Emit(ctx context.Context, event events.Event) error
 	}
 	terminal := isTerminalEvent(event)
 	if e.active != nil {
-		if err := e.active.publish(ctx, encoded, terminal); err != nil {
+		if err := e.active.publish(encoded, terminal); err != nil {
 			return &eventEncodingError{stage: "replay admission", err: err}
 		}
 	}
@@ -74,7 +74,7 @@ func (e *replayAwareEmitter) Emit(ctx context.Context, event events.Event) error
 }
 
 // emitEncoded is only for immutable bytes previously admitted by Emit through
-// activeRun.publish or its database mirror. It defensively revalidates those bytes and
+// activeRun.publish. It defensively revalidates those bytes and
 // writes them to a reconnect response.
 // The context is retained to match replay callbacks; transport writes are
 // bounded by a per-frame response deadline instead of request cancellation.

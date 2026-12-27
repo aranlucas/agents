@@ -14,43 +14,24 @@ const (
 	StatusIdle        TravelStatus = "idle"
 	StatusDrafting    TravelStatus = "drafting"
 	StatusReadyToBook TravelStatus = "ready_to_book"
-	StatusBooked      TravelStatus = "booked"
 )
-
-type TransportMode string
-
-const (
-	TransportFlight   TransportMode = "flight"
-	TransportRoadTrip TransportMode = "road_trip"
-)
-
-type Interests []string
 
 type TravelState struct {
-	Destination   string        `json:"destination"`
-	StartDate     string        `json:"start_date"`
-	EndDate       string        `json:"end_date"`
-	Travelers     int           `json:"travelers"`
-	BudgetUSD     int           `json:"budget_usd"`
-	Headline      string        `json:"headline"`
-	Flights       string        `json:"flights"`
-	Itinerary     string        `json:"itinerary"`
-	Summary       string        `json:"summary"`
-	Status        TravelStatus  `json:"status"`
-	ReviewSummary string        `json:"review_summary"`
-	TravelerName  string        `json:"travelerName"`
-	HomeAirport   string        `json:"homeAirport"`
-	TransportMode TransportMode `json:"transportMode"`
-	BudgetTier    string        `json:"budgetTier"`
-	Vibe          string        `json:"vibe"`
-	Pace          string        `json:"pace"`
-	Interests     Interests     `json:"interests"`
-	Dietary       string        `json:"dietary"`
-	Mobility      string        `json:"mobility"`
+	Destination   string       `json:"destination"`
+	StartDate     string       `json:"start_date"`
+	EndDate       string       `json:"end_date"`
+	Travelers     int          `json:"travelers"`
+	BudgetUSD     int          `json:"budget_usd"`
+	Headline      string       `json:"headline"`
+	Flights       string       `json:"flights"`
+	Itinerary     string       `json:"itinerary"`
+	Summary       string       `json:"summary"`
+	Status        TravelStatus `json:"status"`
+	ReviewSummary string       `json:"review_summary"`
 }
 
 func Defaults() TravelState {
-	return TravelState{Travelers: 1, Status: StatusIdle, TransportMode: TransportFlight, Interests: Interests{}}
+	return TravelState{Travelers: 1, Status: StatusIdle}
 }
 
 func StateDefaults() map[string]any {
@@ -64,12 +45,6 @@ func readState(source session.ReadonlyState) TravelState {
 	}
 	if state.Status == "" {
 		state.Status = StatusIdle
-	}
-	if state.TransportMode == "" {
-		state.TransportMode = TransportFlight
-	}
-	if state.Interests == nil {
-		state.Interests = Interests{}
 	}
 	return state
 }

@@ -73,9 +73,6 @@ func statePatch(current stateDocument, delta map[string]any) ([]events.JSONPatch
 		return nil, nil
 	}
 	target := maps.Clone(current)
-	if target == nil {
-		target = make(stateDocument)
-	}
 	changed := false
 	for key, value := range delta {
 		if strings.HasPrefix(key, session.KeyPrefixTemp) || key == sessionNameStateKey {

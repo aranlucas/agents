@@ -21,9 +21,7 @@ import (
 	"time"
 
 	"github.com/aranlucas/agents/internal/agents/grocery"
-	"github.com/aranlucas/agents/internal/auth"
 	"github.com/aranlucas/agents/internal/auth/authtest"
-	"github.com/aranlucas/agents/internal/config"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -176,19 +174,7 @@ func TestVerifyServe(t *testing.T) {
 	}))
 	t.Cleanup(model.Close)
 	issuer := authtest.NewServer(t)
-	keys, err := auth.NewKeySet(issuer.JWKSURL(), issuer.Client())
-	if err != nil {
-		t.Fatal(err)
-	}
-	env := map[string]string{
-		"APP_ENV": "development", "MODEL_BASE_URL": model.URL + "/v1",
-		"GROQ_API_KEY": "dummy-groq", "ZEROROUTER_API_KEY": "dummy-zerorouter",
-		"DATABASE_PATH": filepath.Join(dir, "agents.db"), "AUTH_AUDIENCE": authtest.Audience,
-	}
-	cfg, err := config.Load(func(key string) string { return env[key] })
-	if err != nil {
-		t.Fatal(err)
-	}
+	cfg, keys := loadComposeConfig(t, issuer, model.URL, filepath.Join(dir, "agents.db"), "")
 	// Config accepts only https, so the loopback servers replace the real ones here.
 	cfg.Integrations.KrogerMCPURL, cfg.Integrations.TRVLMCPURL = verifyGrocery(t, dir), model.URL+"/trvl"
 	krogerAudience := grocery.KrogerEndpoint(cfg.Integrations.KrogerMCPURL)

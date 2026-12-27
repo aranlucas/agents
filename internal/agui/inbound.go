@@ -137,23 +137,10 @@ func resumeContent(entries []types.ResumeEntry) (*genai.Content, error) {
 	return &genai.Content{Role: genai.RoleUser, Parts: parts}, nil
 }
 
-// contextPart renders the AG-UI request's context entries (frontend-
-// supplied description/value pairs, e.g. {"description":"current_page",
-// "value":"/dashboard"}) as one text Part prepended to the turn's
-// content, so the model unconditionally sees them.
-//
-// The Python reference (ag_ui_adk) instead stores input.context in ADK
-// session state under a backend-managed '_ag_ui_context' key and leaves
-// surfacing it to each agent's own instruction template (a custom
-// instruction provider reading ctx.state) — see
-// .venv/lib/python*/site-packages/ag_ui_adk/adk_agent.py. That only
-// works because a Python agent author can wire an instruction provider
-// per agent. This Go handler is agent-agnostic (ag-ui.go has no
-// per-agent instruction template to reach into, and every ported agent
-// shares this one handler), so it renders context directly into the
-// turn's model input instead — protocol-equivalent (the model still
-// receives the same description/value data) without requiring every
-// ported agent to add a state-reading instruction hook.
+// contextPart renders the AG-UI request's context entries (frontend-supplied
+// description/value pairs, e.g. {"description":"current_page","value":"/dashboard"})
+// as one text Part prepended to the turn's content, so the model sees them
+// whichever agent handles the run.
 func contextPart(entries []types.Context) *genai.Part {
 	var b strings.Builder
 	for _, entry := range entries {
@@ -167,7 +154,15 @@ func contextPart(entries []types.Context) *genai.Part {
 	if b.Len() == 0 {
 		return nil
 	}
-	return &genai.Part{Text: "Context:\n" + b.String()}
+	return &genai.Part{Text: "Context:\n" + b.String(), PartMetadata: map[string]any{contextPartKey: true}}
+}
+
+// contextPartKey marks the part that carries client page context, so a thread
+// reopened later does not show that hidden text as something the person typed.
+const contextPartKey = "agui_context"
+
+func isContextPart(part *genai.Part) bool {
+	return part != nil && part.PartMetadata[contextPartKey] == true
 }
 
 func userContent(msg types.Message) (*genai.Content, error) {
@@ -218,29 +213,14 @@ func toolResultContent(ctx context.Context, messages []types.Message, identity a
 		results = append(results, PendingToolResult{CallID: callID, Payload: payload})
 	}
 
-	var responses []*genai.FunctionResponse
-	if pending != nil {
-		claimed, err := pending.ClaimBatch(ctx, identity, scope, results)
-		if err != nil {
-			return nil, fmt.Errorf("%w: pending tool results were rejected", ErrInvalidRunInput)
-		}
-		responses = claimed
-	} else {
-		responses = make([]*genai.FunctionResponse, 0, len(results))
-		for _, result := range results {
-			name := toolNameFromHistory(messages, result.CallID)
-			// The history match itself is the binding; the name only has to
-			// exist, not look like an identifier (see converter.go's
-			// toolCallEvents for the name contract).
-			if name == "" {
-				return nil, fmt.Errorf("%w: tool result %q has no valid matching tool call", ErrInvalidRunInput, result.CallID)
-			}
-			var response map[string]any
-			if err := json.Unmarshal(result.Payload, &response); err != nil || response == nil {
-				return nil, fmt.Errorf("%w: tool result content must be an object", ErrInvalidRunInput)
-			}
-			responses = append(responses, &genai.FunctionResponse{ID: result.CallID, Name: name, Response: response})
-		}
+	// Message history is client-supplied, so only the pending store can say
+	// which calls this thread may resume.
+	if pending == nil {
+		return nil, errors.New("pending client tool store is required to resume tool results")
+	}
+	responses, err := pending.ClaimBatch(ctx, identity, scope, results)
+	if err != nil {
+		return nil, fmt.Errorf("%w: pending tool results were rejected", ErrInvalidRunInput)
 	}
 	if len(responses) != len(results) {
 		return nil, fmt.Errorf("%w: pending tool results were incomplete", ErrInvalidRunInput)
@@ -250,17 +230,6 @@ func toolResultContent(ctx context.Context, messages []types.Message, identity a
 		parts = append(parts, &genai.Part{FunctionResponse: response})
 	}
 	return &genai.Content{Role: genai.RoleUser, Parts: parts}, nil
-}
-
-func toolNameFromHistory(history []types.Message, callID string) string {
-	for _, msg := range history {
-		for _, call := range msg.ToolCalls {
-			if call.ID == callID {
-				return call.Function.Name
-			}
-		}
-	}
-	return ""
 }
 
 type textToolResponse struct {

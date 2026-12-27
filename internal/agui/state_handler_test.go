@@ -25,7 +25,7 @@ func testResumeRegistry(t *testing.T) *agentruntime.Registry {
 		t.Fatalf("build agent: %v", err)
 	}
 	registry, err := agentruntime.NewRegistry(agentruntime.Entry{
-		Route: "resume", AppName: "resume_agent", Agent: a, Public: true, Timeout: 5 * time.Second,
+		Route: "resume", AppName: "resume_agent", Agent: a, Timeout: 5 * time.Second,
 	})
 	if err != nil {
 		t.Fatalf("build registry: %v", err)
