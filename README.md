@@ -1,6 +1,12 @@
 # Agents
 
-Go gateway that hosts AI agents over AG-UI (CopilotKit's runtime protocol), built on Google's ADK with one SQLite database. Its clients are the mobile apps [agents-mobile](https://github.com/aranlucas/agents-mobile) and [grocery-agent-mobile](https://github.com/aranlucas/grocery-agent-mobile).
+[Check gateway readiness](https://agents.lucasarango.space/ready) · [Mobile client](https://github.com/aranlucas/agents-mobile) · [Grocery client](https://github.com/aranlucas/grocery-agent-mobile)
+
+The gateway streams agent sessions to both mobile apps over AG-UI, CopilotKit’s runtime protocol. It runs Google’s Agent Development Kit in Go and keeps state in one SQLite database.
+
+Use `/ready` to check the service. Configure `AUTH_AUDIENCE` with the resource identifier registered in shared Auth. The mobile client must request that same audience.
+
+![A small switchboard routes three colored cables to a plane, a basket and a heart.](docs/images/cover.jpg)
 
 ## Run locally
 
@@ -20,7 +26,7 @@ Portless serves the gateway at `https://agents.localhost`; its first run may ask
 
 ## Sign-in
 
-Every route except health, capabilities and public agents needs an access token from the [shared auth](https://github.com/sidequest-labs/auth) for this gateway's audience, with the `agents:access` scope. Grocery and wellness runs may also send `X-Kroger-Access-Token`, a shared-auth token for the shopping MCP (scope `mcp:tools`) issued to the same user; without it they have no Kroger tools.
+Every route except health, capabilities and public agents needs an access token from [shared Auth](https://auth.lucasarango.space/) for this gateway's audience, with the `agents:access` scope. Grocery and wellness runs may also send `X-Kroger-Access-Token`, a shared-auth token for the shopping MCP (scope `mcp:tools`) issued to the same user; without it they have no Kroger tools.
 
 Public registration is closed. An operator in the auth repo sets `D1_ACCOUNT_ID`, `D1_DATABASE_ID` and `D1_API_TOKEN`, runs `pnpm run create-user member@example.test "Member"`, and shares the generated password privately.
 

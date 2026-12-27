@@ -158,7 +158,7 @@ type providerEnv struct {
 
 var providerEnvs = []providerEnv{
 	{name: "groq", key: "GROQ_API_KEY", baseURL: "https://api.groq.com/openai/v1", api: ResponsesAPI},
-	{name: "zerorouter", key: "ZEROROUTER_API_KEY", baseURL: "https://zerorouter.fly.dev/v1", api: ChatCompletionsAPI},
+	{name: "zerorouter", key: "ZEROROUTER_API_KEY", baseURL: "https://router.lucasarango.space/v1", api: ChatCompletionsAPI},
 }
 
 // Load reads and validates the gateway's configuration. Production requires
