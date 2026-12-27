@@ -93,7 +93,8 @@ func TestExpiredFactLeavesTheModelInput(t *testing.T) {
 func TestOnlyWhatThePersonSaidIsSaved(t *testing.T) {
 	store := newTestStore(t)
 	// "Done." is the agent's own earlier answer.
-	for _, quote := range []string{"I am vegan", "Done.", "", "..."} {
+	// "ofu" and "tofu rec" only occur inside longer words of the person's message.
+	for _, quote := range []string{"I am vegan", "Done.", "", "...", "ofu", "tofu rec"} {
 		got := run(t, store, noon, "alice", map[string]any{"fact": "Vegan", "quote": quote}, "Hi", "Find me a tofu recipe")
 		if !strings.Contains(got, "not_stated") {
 			t.Errorf("quote %q was accepted: %s", quote, got)

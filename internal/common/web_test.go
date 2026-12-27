@@ -11,7 +11,7 @@ import (
 )
 
 func TestWebLoaderBlocksPrivateAndInsecureTargets(t *testing.T) {
-	loader := NewWebLoader(nil, 100)
+	loader := NewWebLoader(NewHTTPClient(time.Second, 1024), 100)
 	for _, target := range []string{"http://example.com", "https://127.0.0.1/private", "https://localhost/private"} {
 		if _, err := loader.Load(context.Background(), target); err == nil {
 			t.Fatalf("Load(%q) succeeded", target)

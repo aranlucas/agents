@@ -63,23 +63,28 @@ func (d *DB) Migrate(ctx context.Context) error {
 }
 
 func (d *DB) runMigration(ctx context.Context, version, source string) error {
-	statements := make([]Statement, 0)
-	for _, sql := range splitMigrationStatements(source) {
-		statements = append(statements, Statement{SQL: sql})
+	tx, err := d.sql.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("apply migration %s: begin transaction: %w", version, err)
 	}
-	statements = append(statements, Statement{
-		SQL:    "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?, ?)",
-		Params: []any{version, time.Now().UTC().UnixMilli()},
-	})
-	if _, err := d.Run(ctx, statements...); err != nil {
+	defer func() { _ = tx.Rollback() }()
+	// The driver runs the whole script, including CREATE TRIGGER bodies. The
+	// marker joins the same transaction, so a failure leaves neither half.
+	if _, err := tx.ExecContext(ctx, source); err != nil {
 		return fmt.Errorf("apply migration %s: %w", version, err)
+	}
+	if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (?, ?)", version, time.Now().UTC().UnixMilli()); err != nil {
+		return fmt.Errorf("apply migration %s: record version: %w", version, err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("apply migration %s: commit: %w", version, err)
 	}
 	return nil
 }
 
-// SchemaHealth verifies every migration marker and the ADK session tables. It
-// reads SQLite metadata only, never tenant data.
-func (d *DB) SchemaHealth(ctx context.Context) error {
+// Health is the readiness check: it verifies every migration marker and the
+// ADK session tables. It reads SQLite metadata only, never tenant data.
+func (d *DB) Health(ctx context.Context) error {
 	versions := make([]any, 0, len(migrations))
 	for _, item := range migrations {
 		versions = append(versions, item.version)
@@ -111,41 +116,4 @@ func (d *DB) SchemaHealth(ctx context.Context) error {
 
 func placeholders(count int) string {
 	return strings.TrimSuffix(strings.Repeat("?,", count), ",")
-}
-
-// splitMigrationStatements preserves CREATE TRIGGER bodies, whose internal
-// semicolons are not statement terminators. Migrations keep one top-level
-// statement terminator at the end of a line.
-func splitMigrationStatements(source string) []string {
-	var statements []string
-	var current strings.Builder
-	inTrigger := false
-	flush := func() {
-		statement := strings.TrimSpace(current.String())
-		statement = strings.TrimSpace(strings.TrimSuffix(statement, ";"))
-		if statement != "" {
-			statements = append(statements, statement)
-		}
-		current.Reset()
-	}
-	for line := range strings.SplitSeq(source, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if !inTrigger && strings.HasPrefix(strings.ToUpper(trimmed), "CREATE TRIGGER ") {
-			inTrigger = true
-		}
-		current.WriteString(line)
-		current.WriteByte('\n')
-		if inTrigger {
-			if strings.EqualFold(trimmed, "END;") {
-				flush()
-				inTrigger = false
-			}
-			continue
-		}
-		if strings.HasSuffix(trimmed, ";") {
-			flush()
-		}
-	}
-	flush()
-	return statements
 }

@@ -317,10 +317,11 @@ func TestFrequentItemsKeepSameNamedProductsSeparateByProvider(t *testing.T) {
 		}
 	}
 
-	items, err := store.FrequentItems(t.Context(), "user_1")
+	snapshot, err := store.loadShoppingProfileSnapshot(t.Context(), "user_1")
 	if err != nil {
 		t.Fatal(err)
 	}
+	items := snapshot.Profile.FrequentItems
 	if len(items) != 2 {
 		t.Fatalf("frequent items = %#v", items)
 	}
@@ -631,7 +632,7 @@ func TestStoreCloseCancelsActiveShoppingProfileSaveAndCannotRestart(t *testing.T
 	if err := store.waitShoppingProfileSnapshots(waitCtx); err != nil {
 		t.Fatalf("closed scheduler did not remain idle: %v", err)
 	}
-	if _, err := store.PreferredStore(t.Context(), "user_1"); !errors.Is(err, ErrStoreClosed) {
+	if _, err := store.Pantry(t.Context(), "user_1"); !errors.Is(err, ErrStoreClosed) {
 		t.Fatalf("use after Close error = %v", err)
 	}
 }

@@ -16,7 +16,6 @@ import (
 	"reflect"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -41,7 +40,7 @@ import (
 // ---- golden test ----------------------------------------------------------
 
 func TestHandlerStreamsResumeGoldenEvents(t *testing.T) {
-	h := newGatewayWithFakeResumeModel(t)
+	h := newTestGateway(t, &fakeModel{}, &fakeIDs{})
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/resume/agui", bytes.NewReader(readFixture(t, "conversation-request.json")))
 	req.Header.Set("Accept", "text/event-stream")
 	rr := httptest.NewRecorder()
@@ -58,7 +57,7 @@ func TestHandlerStreamsResumeGoldenEvents(t *testing.T) {
 // ---- malformed input --------------------------------------------------
 
 func TestHandlerRejectsMalformedInput(t *testing.T) {
-	h := newGatewayWithFakeResumeModel(t)
+	h := newTestGateway(t, &fakeModel{}, &fakeIDs{})
 
 	cases := map[string]string{
 		"not json":           `{not valid json`,
@@ -145,17 +144,9 @@ type getOverrideSessionService struct {
 	createCalls int
 }
 
-type handlerCaptureTransport struct{ events []*sentry.Event }
-
-func (*handlerCaptureTransport) Configure(sentry.ClientOptions)        {}
-func (*handlerCaptureTransport) Flush(time.Duration) bool              { return true }
-func (*handlerCaptureTransport) FlushWithContext(context.Context) bool { return true }
-func (t *handlerCaptureTransport) SendEvent(event *sentry.Event)       { t.events = append(t.events, event) }
-func (*handlerCaptureTransport) Close()                                {}
-
-func requestWithSentryHub(t *testing.T, req *http.Request) (*http.Request, *handlerCaptureTransport) {
+func requestWithSentryHub(t *testing.T, req *http.Request) (*http.Request, *sentry.MockTransport) {
 	t.Helper()
-	transport := &handlerCaptureTransport{}
+	transport := &sentry.MockTransport{}
 	client, err := sentry.NewClient(sentry.ClientOptions{
 		Dsn:       "https://public@example.com/1",
 		Transport: transport,
@@ -219,7 +210,7 @@ func TestHandlerReturns500OnSessionGetFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	handler, err := NewEntryHandler(agentruntime.Entry{
-		Route: "resume", AppName: "resume_agent", Agent: a, Public: true, Timeout: time.Second,
+		Route: "resume", AppName: "resume_agent", Agent: a, Timeout: time.Second,
 	}, sessions)
 	if err != nil {
 		t.Fatal(err)
@@ -242,10 +233,10 @@ func TestHandlerReturns500OnSessionGetFailure(t *testing.T) {
 	if captured.request() != nil {
 		t.Fatal("model was invoked after session restore failure")
 	}
-	if len(transport.events) != 1 {
-		t.Fatalf("captured events = %d, want 1", len(transport.events))
+	if len(transport.Events()) != 1 {
+		t.Fatalf("captured events = %d, want 1", len(transport.Events()))
 	}
-	event := transport.events[0]
+	event := transport.Events()[0]
 	if event.Tags["operation"] != "session.restore" || event.Tags["agent.app_name"] != "resume_agent" || event.Tags["agent.route"] != "resume" || event.Tags["error.code"] != "session_unavailable" {
 		t.Fatalf("captured tags = %#v", event.Tags)
 	}
@@ -269,7 +260,7 @@ func TestHandlerCapturesSessionSnapshotFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	handler, err := NewEntryHandler(agentruntime.Entry{
-		Route: "resume", AppName: "resume_agent", Agent: a, Public: true, Timeout: time.Second,
+		Route: "resume", AppName: "resume_agent", Agent: a, Timeout: time.Second,
 	}, sessions)
 	if err != nil {
 		t.Fatal(err)
@@ -286,10 +277,10 @@ func TestHandlerCapturesSessionSnapshotFailure(t *testing.T) {
 	if captured.request() != nil {
 		t.Fatal("model was invoked after session snapshot failure")
 	}
-	if len(transport.events) != 1 {
-		t.Fatalf("captured events = %d, want 1", len(transport.events))
+	if len(transport.Events()) != 1 {
+		t.Fatalf("captured events = %d, want 1", len(transport.Events()))
 	}
-	event := transport.events[0]
+	event := transport.Events()[0]
 	if event.Tags["operation"] != "session.snapshot" || event.Tags["agent.app_name"] != "resume_agent" || event.Tags["agent.route"] != "resume" || event.Tags["error.code"] != "session_unavailable" {
 		t.Fatalf("captured tags = %#v", event.Tags)
 	}
@@ -305,7 +296,7 @@ func TestStatelessHandlerStreamsWithoutArtificialPacing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	entry := agentruntime.Entry{Route: "resume", AppName: "resume_agent", Agent: a, Public: true}
+	entry := agentruntime.Entry{Route: "resume", AppName: "resume_agent", Agent: a}
 	stateless, err := NewStatelessEntryHandler(entry)
 	if err != nil {
 		t.Fatal(err)
@@ -340,7 +331,7 @@ func TestStatelessHandlerUsesEphemeralSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	handler, err := NewStatelessEntryHandler(agentruntime.Entry{
-		Route: "resume", AppName: "resume_agent", Agent: a, Public: true, Timeout: time.Second,
+		Route: "resume", AppName: "resume_agent", Agent: a, Timeout: time.Second,
 	}, WithPendingTools(pending))
 	if err != nil {
 		t.Fatal(err)
@@ -375,37 +366,19 @@ func TestStatelessHandlerUsesEphemeralSession(t *testing.T) {
 	}
 }
 
-type failedSSEWriter struct {
-	header http.Header
-	writes int
-}
-
-func (w *failedSSEWriter) Header() http.Header {
-	return w.header
-}
-
-func (*failedSSEWriter) WriteHeader(int) {}
-
-func (w *failedSSEWriter) Write([]byte) (int, error) {
-	w.writes++
-	return 0, syscall.EPIPE
-}
-
-func (*failedSSEWriter) Flush() {}
-
 func TestStatelessHandlerStopsWritingAfterClientDisconnect(t *testing.T) {
 	a, err := llmagent.New(llmagent.Config{Name: "resume_agent", Instruction: "test", Model: &fakeCapturingModel{}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	handler, err := NewStatelessEntryHandler(agentruntime.Entry{
-		Route: "resume", AppName: "resume_agent", Agent: a, Public: true, Timeout: time.Second,
+		Route: "resume", AppName: "resume_agent", Agent: a, Timeout: time.Second,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/resume/agui", strings.NewReader(`{"threadId":"thread-write-failure","runId":"run-write-failure","messages":[{"id":"user-1","role":"user","content":"suggest"}]}`))
-	response := &failedSSEWriter{header: make(http.Header)}
+	response := &failingStreamWriter{header: make(http.Header)}
 
 	handler.ServeHTTP(response, request)
 
@@ -544,10 +517,10 @@ func TestHandlerRecoversStreamingPanicAsSanitizedTerminalRunError(t *testing.T) 
 	if strings.Contains(out, "panic-secret-value") || strings.Contains(out, "goroutine") {
 		t.Fatalf("panic details leaked to client: %s", out)
 	}
-	if len(transport.events) != 1 {
-		t.Fatalf("captured panic events = %d, want 1", len(transport.events))
+	if len(transport.Events()) != 1 {
+		t.Fatalf("captured panic events = %d, want 1", len(transport.Events()))
 	}
-	captured := transport.events[0]
+	captured := transport.Events()[0]
 	if captured.Tags["operation"] != "agent.run" || captured.Tags["agent.route"] != "resume" || captured.Tags["error.code"] != "internal_error" {
 		t.Fatalf("captured panic tags = %#v", captured.Tags)
 	}
@@ -625,10 +598,10 @@ func TestHandlerCapturesActionableProviderFailure(t *testing.T) {
 	if !ok || last["type"] != "RUN_ERROR" || last["code"] != "provider_not_found" || last["message"] != "the agent's model is temporarily unavailable" {
 		t.Fatalf("last frame = %#v; body=%s", frames[len(frames)-1], rr.Body.String())
 	}
-	if len(transport.events) != 1 {
-		t.Fatalf("captured events = %d, want one", len(transport.events))
+	if len(transport.Events()) != 1 {
+		t.Fatalf("captured events = %d, want one", len(transport.Events()))
 	}
-	event := transport.events[0]
+	event := transport.Events()[0]
 	if event.Tags["error.code"] != "provider_not_found" || event.Tags["provider.name"] != "zerorouter" ||
 		event.Tags["provider.model"] != "auto" || event.Tags["provider.status_code"] != "404" {
 		t.Fatalf("captured tags = %#v", event.Tags)
@@ -643,7 +616,7 @@ func TestHandlerCapturesActionableProviderFailure(t *testing.T) {
 
 func TestHandlerTimeoutStillEmitsOneTerminalRunError(t *testing.T) {
 	ids := &fakeIDs{}
-	h := newTestGatewayWithTimeout(t, &fakeTimeoutModel{}, ids, 20*time.Millisecond)
+	h := newTestGatewayWithToolsetsAndTimeout(t, &fakeTimeoutModel{}, ids, nil, 20*time.Millisecond)
 
 	body := `{
 		"threadId": "thread-timeout",
@@ -809,19 +782,9 @@ func TestHandlerForwardsAGUIContextToModel(t *testing.T) {
 
 // ---- test gateway construction -------------------------------------------
 
-func newGatewayWithFakeResumeModel(t *testing.T) http.Handler {
-	t.Helper()
-	return newTestGateway(t, &fakeModel{}, &fakeIDs{})
-}
-
 func newTestGateway(t *testing.T, m model.LLM, ids events.IDGenerator, opts ...Option) http.Handler {
 	t.Helper()
 	return newTestGatewayWithToolsets(t, m, ids, nil, opts...)
-}
-
-func newTestGatewayWithTimeout(t *testing.T, m model.LLM, ids events.IDGenerator, timeout time.Duration, opts ...Option) http.Handler {
-	t.Helper()
-	return newTestGatewayWithToolsetsAndTimeout(t, m, ids, nil, timeout, opts...)
 }
 
 // newTestGatewayWithToolsets is newTestGateway plus the ability to attach
@@ -850,7 +813,6 @@ func newTestGatewayWithToolsetsAndTimeout(t *testing.T, m model.LLM, ids events.
 		Route:   "resume",
 		AppName: "resume_agent",
 		Agent:   a,
-		Public:  true,
 		Timeout: timeout,
 	}
 	sessions := newFakeSessionService()

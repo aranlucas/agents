@@ -149,7 +149,7 @@ func (t *Toolset) remember(ctx agent.Context, input rememberArgs) (result, error
 	if err != nil {
 		return storeFailure("read conversation", err), nil
 	}
-	if !personSaid(conversation.Session, input.Quote) {
+	if !PersonSaid(conversation.Session, input.Quote) {
 		return failure("not_stated", "quote must be copied exactly from something the person wrote in this conversation; if they did not say it, ask them first"), nil
 	}
 	fact := NewFact{Fact: input.Fact, SavedBy: agentLabel(ctx.AppName())}
@@ -205,19 +205,22 @@ func failure(code, message string) result {
 	return result{Error: &agentruntime.StructuredError{Code: code, Message: message}}
 }
 
-// personSaid reports whether quote appears in a message the person wrote in
-// this conversation, ignoring case, spacing and punctuation.
-func personSaid(conversation session.Session, quote string) bool {
+// PersonSaid reports whether quote appears, as whole words, in a message the
+// person wrote in this conversation, ignoring case, spacing and punctuation.
+// Other packages use it to keep data the model records limited to what the
+// person actually said.
+func PersonSaid(conversation session.Session, quote string) bool {
 	quote = plainWords(quote)
 	if quote == "" {
 		return false
 	}
+	quote = " " + quote + " "
 	for event := range conversation.Events().All() {
 		if event.Author != "user" || event.Content == nil {
 			continue
 		}
 		for _, part := range event.Content.Parts {
-			if part != nil && !part.Thought && strings.Contains(plainWords(part.Text), quote) {
+			if part != nil && !part.Thought && strings.Contains(" "+plainWords(part.Text)+" ", quote) {
 				return true
 			}
 		}

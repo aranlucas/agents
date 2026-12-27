@@ -55,31 +55,9 @@ func (m *parallelStateModel) GenerateContent(_ context.Context, request *model.L
 }
 
 func TestParallelToolStateWritesMergeIntoOneDeltaAndSession(t *testing.T) {
-	writeDestinationTool, err := functiontool.New(functiontool.Config{
-		Name:        "write_destination",
-		Description: "Write a destination.",
-	}, func(ctx agent.Context, input parallelStateInput) (parallelStateResult, error) {
-		if err := ctx.State().Set("destination", input.Value); err != nil {
-			return parallelStateResult{}, err
-		}
-		return parallelStateResult{OK: true}, nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	writeDestinationTool := newStateWriteTool(t, "write_destination", "destination")
 
-	writeBudgetTool, err := functiontool.New(functiontool.Config{
-		Name:        "write_budget",
-		Description: "Write a budget.",
-	}, func(ctx agent.Context, input parallelStateInput) (parallelStateResult, error) {
-		if err := ctx.State().Set("budget", input.Value); err != nil {
-			return parallelStateResult{}, err
-		}
-		return parallelStateResult{OK: true}, nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	writeBudgetTool := newStateWriteTool(t, "write_budget", "budget")
 
 	model := &parallelStateModel{calls: []*genai.Part{
 		{FunctionCall: &genai.FunctionCall{ID: "destination-call", Name: "write_destination", Args: map[string]any{"value": "Lisbon"}}},
@@ -102,31 +80,9 @@ func TestParallelToolStateWritesMergeIntoOneDeltaAndSession(t *testing.T) {
 }
 
 func TestParallelToolSameKeyUsesModelCallOrder(t *testing.T) {
-	writeFirstTool, err := functiontool.New(functiontool.Config{
-		Name:        "write_first",
-		Description: "Write the first value.",
-	}, func(ctx agent.Context, input parallelStateInput) (parallelStateResult, error) {
-		if err := ctx.State().Set("shared", input.Value); err != nil {
-			return parallelStateResult{}, err
-		}
-		return parallelStateResult{OK: true}, nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	writeFirstTool := newStateWriteTool(t, "write_first", "shared")
 
-	writeLastTool, err := functiontool.New(functiontool.Config{
-		Name:        "write_last",
-		Description: "Write the last value.",
-	}, func(ctx agent.Context, input parallelStateInput) (parallelStateResult, error) {
-		if err := ctx.State().Set("shared", input.Value); err != nil {
-			return parallelStateResult{}, err
-		}
-		return parallelStateResult{OK: true}, nil
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	writeLastTool := newStateWriteTool(t, "write_last", "shared")
 
 	model := &parallelStateModel{calls: []*genai.Part{
 		{FunctionCall: &genai.FunctionCall{ID: "first-call", Name: "write_first", Args: map[string]any{"value": "first"}}},
@@ -141,6 +97,23 @@ func TestParallelToolSameKeyUsesModelCallOrder(t *testing.T) {
 	if got := loadParallelState(t, sessions)["shared"]; got != "last" {
 		t.Fatalf("final session state shared = %#v, want model's last call value", got)
 	}
+}
+
+func newStateWriteTool(t *testing.T, name, key string) tool.Tool {
+	t.Helper()
+	writer, err := functiontool.New(functiontool.Config{
+		Name:        name,
+		Description: "Write " + key + ".",
+	}, func(ctx agent.Context, input parallelStateInput) (parallelStateResult, error) {
+		if err := ctx.State().Set(key, input.Value); err != nil {
+			return parallelStateResult{}, err
+		}
+		return parallelStateResult{OK: true}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return writer
 }
 
 func newParallelStateRunner(t *testing.T, model model.LLM, tools []tool.Tool) (*runner.Runner, session.Service) {

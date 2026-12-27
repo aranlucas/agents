@@ -3,6 +3,7 @@ package agui
 import (
 	"context"
 	"encoding/json/jsontext"
+	json "encoding/json/v2"
 	"errors"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"github.com/aranlucas/agents/internal/auth"
 
 	"github.com/ag-ui-protocol/ag-ui/sdks/community/go/pkg/core/types"
+	"google.golang.org/adk/v2/session"
 	"google.golang.org/adk/v2/workflow"
 	"google.golang.org/genai"
 )
@@ -107,34 +109,16 @@ func TestToolResponsePayloadIsAlwaysJSONObject(t *testing.T) {
 	}
 }
 
-func TestToolResultContentDecodesRawPayloadOnlyAtADKBoundary(t *testing.T) {
-	message := types.Message{Role: types.RoleTool, Content: "approved", ToolCallID: "call-1"}
+// Message history is client-supplied. Without the pending store there is no
+// way to tell which calls this thread may resume, so the run fails.
+func TestToolResultContentFailsWithoutPendingStoreEvenWhenHistoryMatches(t *testing.T) {
+	message := types.Message{Role: types.RoleTool, Content: `{"approved":true}`, ToolCallID: "call-1"}
 	history := []types.Message{{Role: types.RoleAssistant, ToolCalls: []types.ToolCall{{
 		ID: "call-1", Type: types.ToolCallTypeFunction, Function: types.FunctionCall{Name: "confirm_booking"},
 	}}}}
-	content, err := toolResultContent(t.Context(), append(history, message), auth.Identity{}, nil, ToolScope{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	response := content.Parts[0].FunctionResponse
-	if response.Name != "confirm_booking" || response.ID != "call-1" || response.Response["result"] != "approved" {
-		t.Fatalf("response = %#v", response)
-	}
-}
-
-// Server-side names need not look like identifiers; the history match itself
-// is the binding for a resumed result.
-func TestToolResultContentAcceptsServerToolNamesFromHistory(t *testing.T) {
-	message := types.Message{Role: types.RoleTool, Content: "{}", ToolCallID: "call-1"}
-	history := []types.Message{{Role: types.RoleAssistant, ToolCalls: []types.ToolCall{{
-		ID: "call-1", Type: types.ToolCallTypeFunction, Function: types.FunctionCall{Name: "mcp:products/search v2"},
-	}}}}
-	content, err := toolResultContent(t.Context(), append(history, message), auth.Identity{}, nil, ToolScope{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if content.Parts[0].FunctionResponse.Name != "mcp:products/search v2" {
-		t.Fatalf("response = %#v", content.Parts[0].FunctionResponse)
+	content, err := toolResultContent(t.Context(), append(history, message), auth.Identity{UserID: "user-a"}, nil, ToolScope{AppName: "travel", UserID: "user-a", ThreadID: "thread-1"})
+	if content != nil || err == nil {
+		t.Fatalf("toolResultContent() = %#v, %v; want an error", content, err)
 	}
 }
 
@@ -198,5 +182,38 @@ func TestDecodeRunInputErrorHoldsNoStateKey(t *testing.T) {
 	_, err := decodeRunInput(strings.NewReader(`{"threadId":"t","runId":"r","state":{"allergic to kiwi":1,"allergic to kiwi":2}}`))
 	if !errors.Is(err, ErrInvalidRunInput) || strings.Contains(err.Error(), "kiwi") {
 		t.Fatalf("error = %v", err)
+	}
+}
+
+func TestPageContextReachesTheModelButNotTheRestoredUserMessage(t *testing.T) {
+	input := &types.RunAgentInput{
+		Messages: []types.Message{{ID: "user-1", Role: types.RoleUser, Content: "What page am I on?"}},
+		Context:  []types.Context{{Description: "current_page", Value: "/dashboard/settings"}},
+	}
+	content, err := runContent(t.Context(), input, auth.Identity{}, nil, ToolScope{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(content.Parts) != 2 || !strings.Contains(content.Parts[0].Text, "/dashboard/settings") {
+		t.Fatalf("model did not receive the page context: %#v", content.Parts)
+	}
+
+	// The session store keeps events as JSON, so the marker must survive it.
+	encoded, err := json.Marshal(content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stored genai.Content
+	if err := json.Unmarshal(encoded, &stored); err != nil {
+		t.Fatal(err)
+	}
+	event := session.NewEvent(t.Context(), "invocation")
+	event.ID, event.Author, event.Content = "event-1", "user", &stored
+	messages, err := eventToMessages(event)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(messages) != 1 || messages[0].Content != "What page am I on?" {
+		t.Fatalf("restored messages = %#v", messages)
 	}
 }

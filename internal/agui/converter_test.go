@@ -3,6 +3,7 @@ package agui
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/aranlucas/agents/internal/config"
@@ -117,8 +118,8 @@ func TestConverterCapturesNativeRequestInputAsStandardInterrupt(t *testing.T) {
 }
 
 // TestConverterRegistersClientToolCallBeforeReturningToolCallEvents proves
-// the ordering half of Finding 1: toolCallEvents registers a client tool
-// call in the PendingStore before it returns the TOOL_CALL_* events that
+// toolCallEvents registers a client tool call in the PendingStore before it
+// returns the TOOL_CALL_* events that
 // describe it. The handler only writes/flushes SSE frames after Convert
 // returns its full event slice (see handler.go's run loop), so this
 // ordering guarantees no TOOL_CALL_START frame ever reaches the client
@@ -151,8 +152,7 @@ func TestConverterRegistersClientToolCallBeforeReturningToolCallEvents(t *testin
 	}
 }
 
-// TestConverterDoesNotRegisterNonClientToolCalls proves the other half:
-// an ordinary (non-client, e.g. static ADK) tool call must not be
+// TestConverterDoesNotRegisterNonClientToolCalls proves that an ordinary (non-client, e.g. static ADK) tool call must not be
 // registered in the PendingStore just because a converter happens to
 // have one configured.
 func TestConverterDoesNotRegisterNonClientToolCalls(t *testing.T) {
@@ -181,7 +181,7 @@ func TestConverterDoesNotRegisterNonClientToolCalls(t *testing.T) {
 }
 
 // TestConverterStreamsServerToolNamesOutsideFrontendContract proves the
-// converter no longer aborts a run over tool-name shape: MCP toolsets and
+// converter does not abort a run over tool-name shape: MCP toolsets and
 // agenttool may expose names that fail ClientToolName, while the AG-UI SDK
 // only requires a name to be non-empty (ToolCallStartEvent.Validate). Only
 // a nameless call is structural.
@@ -249,9 +249,7 @@ func TestConverterDoesNotRegisterClientCallWhenLaterStateDeltaIsInvalid(t *testi
 }
 
 func TestConverterSplitsPartialTextIntoChunks(t *testing.T) {
-	pending := newFakePending()
-	scope := ToolScope{AppName: "resume_agent", UserID: "anon:thread-1", ThreadID: "thread-1"}
-	converter := newStreamConverter(context.Background(), &fakeIDs{}, nil, pending, scope, map[string]bool{}, config.StreamSmoothing{Enabled: true, CharsPerChunk: 4, Chunking: "char"})
+	converter := newStreamConverter(context.Background(), &fakeIDs{}, nil, nil, ToolScope{}, nil, config.StreamSmoothing{Enabled: true, CharsPerChunk: 4, Chunking: "char"})
 
 	event := &session.Event{Partial: true, Content: &genai.Content{Parts: []*genai.Part{{Text: "hello world"}}}}
 
@@ -263,9 +261,7 @@ func TestConverterSplitsPartialTextIntoChunks(t *testing.T) {
 }
 
 func TestConverterSkipsChunkingWhenDisabled(t *testing.T) {
-	pending := newFakePending()
-	scope := ToolScope{AppName: "resume_agent", UserID: "anon:thread-1", ThreadID: "thread-1"}
-	converter := newStreamConverter(context.Background(), &fakeIDs{}, nil, pending, scope, map[string]bool{}, config.StreamSmoothing{Enabled: false, CharsPerChunk: 4, Chunking: "char"})
+	converter := newStreamConverter(context.Background(), &fakeIDs{}, nil, nil, ToolScope{}, nil, config.StreamSmoothing{Enabled: false, CharsPerChunk: 4, Chunking: "char"})
 
 	event := &session.Event{Partial: true, Content: &genai.Content{Parts: []*genai.Part{{Text: "hello world"}}}}
 
@@ -277,9 +273,7 @@ func TestConverterSkipsChunkingWhenDisabled(t *testing.T) {
 }
 
 func TestConverterCanSplitTextByWords(t *testing.T) {
-	pending := newFakePending()
-	scope := ToolScope{AppName: "resume_agent", UserID: "anon:thread-1", ThreadID: "thread-1"}
-	converter := newStreamConverter(context.Background(), &fakeIDs{}, nil, pending, scope, map[string]bool{}, config.StreamSmoothing{Enabled: true, Chunking: "word"})
+	converter := newStreamConverter(context.Background(), &fakeIDs{}, nil, nil, ToolScope{}, nil, config.StreamSmoothing{Enabled: true, Chunking: "word"})
 
 	event := &session.Event{Partial: true, Content: &genai.Content{Parts: []*genai.Part{{Text: "Hello  world"}}}}
 
@@ -293,9 +287,7 @@ func TestConverterCanSplitTextByWords(t *testing.T) {
 }
 
 func TestConverterCanSplitTextByLines(t *testing.T) {
-	pending := newFakePending()
-	scope := ToolScope{AppName: "resume_agent", UserID: "anon:thread-1", ThreadID: "thread-1"}
-	converter := newStreamConverter(context.Background(), &fakeIDs{}, nil, pending, scope, map[string]bool{}, config.StreamSmoothing{Enabled: true, Chunking: "line"})
+	converter := newStreamConverter(context.Background(), &fakeIDs{}, nil, nil, ToolScope{}, nil, config.StreamSmoothing{Enabled: true, Chunking: "line"})
 
 	event := &session.Event{Partial: true, Content: &genai.Content{Parts: []*genai.Part{{Text: "line1\nline2\nline3"}}}}
 
@@ -384,4 +376,53 @@ func mustConvert(t *testing.T, converter *streamConverter, event *session.Event)
 		t.Fatal(err)
 	}
 	return converted
+}
+
+func TestSplitByLineNeverReturnsAnEmptyChunk(t *testing.T) {
+	for text, want := range map[string][]string{
+		"foo\n":  {"foo\n"},
+		"foo":    {"foo"},
+		"a\nb\n": {"a\n", "b\n"},
+		"a\n\nb": {"a\n", "\n", "b"},
+		"\n":     {"\n"},
+		"":       nil,
+	} {
+		got := splitTextChunks(text, config.StreamSmoothing{Enabled: true, Chunking: "line", CharsPerChunk: 64})
+		if !slices.Equal(got, want) {
+			t.Errorf("splitTextChunks(%q) = %q, want %q", text, got, want)
+		}
+	}
+}
+
+// A tool call or result without arguments must still reach the client, and
+// replay later, as a JSON object.
+func TestNilToolArgumentsAndResultsEncodeAsEmptyObjects(t *testing.T) {
+	converter := newStreamConverter(t.Context(), &fakeIDs{}, nil, nil, ToolScope{}, nil, config.StreamSmoothing{})
+	out := mustConvert(t, converter, &session.Event{Content: &genai.Content{Parts: []*genai.Part{
+		{FunctionCall: &genai.FunctionCall{ID: "call-1", Name: "ping"}},
+		{FunctionResponse: &genai.FunctionResponse{ID: "call-1", Name: "ping"}},
+	}}})
+	var args, result string
+	for _, event := range out {
+		switch event := event.(type) {
+		case *events.ToolCallArgsEvent:
+			args = event.Delta
+		case *events.ToolCallResultEvent:
+			result = event.Content
+		}
+	}
+	if args != "{}" || result != "{}" {
+		t.Fatalf("live args=%q result=%q, want {} for both", args, result)
+	}
+
+	replayed, err := eventToMessages(&session.Event{Author: "agent", Content: &genai.Content{Role: genai.RoleModel, Parts: []*genai.Part{
+		{FunctionCall: &genai.FunctionCall{ID: "call-1", Name: "ping"}},
+	}}})
+	if err != nil || len(replayed) != 1 || len(replayed[0].ToolCalls) != 1 || replayed[0].ToolCalls[0].Function.Arguments != "{}" || replayed[0].Name != "agent" {
+		t.Fatalf("replayed = %#v, %v", replayed, err)
+	}
+	tool, err := toolResultMessage("event-1", 0, &genai.FunctionResponse{ID: "call-1", Name: "ping"})
+	if err != nil || tool.Content != "{}" {
+		t.Fatalf("replayed result = %#v, %v", tool, err)
+	}
 }

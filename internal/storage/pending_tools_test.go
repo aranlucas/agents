@@ -11,9 +11,23 @@ import (
 
 	"github.com/aranlucas/agents/internal/agui"
 	"github.com/aranlucas/agents/internal/auth"
+	"google.golang.org/genai"
 )
 
-func TestClientToolResultCannotResolveOrResumeAnotherUsersCall(t *testing.T) {
+// claimOne submits one client tool result the way the AG-UI handler does.
+func claimOne(t *testing.T, pending *PendingStore, identity auth.Identity, scope agui.ToolScope, callID string, payload jsontext.Value) (*genai.FunctionResponse, error) {
+	t.Helper()
+	responses, err := pending.ClaimBatch(t.Context(), identity, scope, []agui.PendingToolResult{{CallID: callID, Payload: payload}})
+	if err != nil {
+		return nil, err
+	}
+	if len(responses) != 1 {
+		t.Fatalf("ClaimBatch returned %d responses for one result", len(responses))
+	}
+	return responses[0], nil
+}
+
+func TestClientToolResultCannotResumeAnotherUsersCall(t *testing.T) {
 	store := newPendingFixture(t)
 	now := time.Date(2026, 7, 10, 12, 0, 0, 0, time.UTC)
 	pending := NewPendingStore(store.db, func() time.Time { return now })
@@ -21,21 +35,19 @@ func TestClientToolResultCannotResolveOrResumeAnotherUsersCall(t *testing.T) {
 	if err := pending.Register(t.Context(), scope, "call-1", "confirm_booking", jsontext.Value(`{"flight":"one"}`)); err != nil {
 		t.Fatal(err)
 	}
-	if err := pending.Resolve(t.Context(), auth.Identity{UserID: "user-b"}, "travel", "thread-a", "call-1", jsontext.Value(`not-json`)); !errors.Is(err, agui.ErrPendingToolNotFound) {
-		t.Fatalf("cross-user Resolve() error = %v", err)
+	if _, err := claimOne(t, pending, auth.Identity{UserID: "user-b"}, scope, "call-1", jsontext.Value(`{"approved":true}`)); !errors.Is(err, agui.ErrPendingToolNotFound) {
+		t.Fatalf("cross-user claim error = %v", err)
 	}
-	if _, err := pending.Take(t.Context(), auth.Identity{UserID: "user-b"}, "travel", "thread-a", "call-1"); !errors.Is(err, agui.ErrPendingToolNotFound) {
-		t.Fatalf("cross-user Take() error = %v", err)
+	otherUser := agui.ToolScope{AppName: "travel", UserID: "user-b", ThreadID: "thread-a"}
+	if _, err := claimOne(t, pending, auth.Identity{UserID: "user-b"}, otherUser, "call-1", jsontext.Value(`{"approved":true}`)); !errors.Is(err, agui.ErrPendingToolNotFound) {
+		t.Fatalf("claim in another user's scope error = %v", err)
 	}
-	if err := pending.Resolve(t.Context(), auth.Identity{UserID: "user-a"}, "travel", "thread-a", "call-1", jsontext.Value(`{"approved":true}`)); err != nil {
-		t.Fatal(err)
-	}
-	response, err := pending.Take(t.Context(), auth.Identity{UserID: "user-a"}, "travel", "thread-a", "call-1")
+	response, err := claimOne(t, pending, auth.Identity{UserID: "user-a"}, scope, "call-1", jsontext.Value(`{"approved":true}`))
 	if err != nil || response.Name != "confirm_booking" || response.ID != "call-1" || response.Response["approved"] != true {
-		t.Fatalf("Take() = %#v, %v", response, err)
+		t.Fatalf("claim = %#v, %v", response, err)
 	}
-	if _, err := pending.Take(t.Context(), auth.Identity{UserID: "user-a"}, "travel", "thread-a", "call-1"); !errors.Is(err, agui.ErrPendingToolNotFound) {
-		t.Fatalf("replayed Take() error = %v", err)
+	if _, err := claimOne(t, pending, auth.Identity{UserID: "user-a"}, scope, "call-1", jsontext.Value(`{"approved":true}`)); !errors.Is(err, agui.ErrPendingToolNotFound) {
+		t.Fatalf("replayed claim error = %v", err)
 	}
 }
 
@@ -48,15 +60,15 @@ func TestApprovalResultResumesOnlyOriginalTravelThread(t *testing.T) {
 		t.Fatal(err)
 	}
 	identity := auth.Identity{UserID: "user-a"}
-	for _, other := range []struct{ app, thread string }{{"collab_trip_agent", "travel-thread-b"}, {"grocery_agent", "travel-thread-a"}} {
-		if err := pending.Resolve(t.Context(), identity, other.app, other.thread, "approval-1", jsontext.Value(`not-json`)); !errors.Is(err, agui.ErrPendingToolNotFound) {
-			t.Fatalf("cross-scope resolve %s/%s = %v", other.app, other.thread, err)
+	for _, other := range []agui.ToolScope{
+		{AppName: "collab_trip_agent", UserID: "user-a", ThreadID: "travel-thread-b"},
+		{AppName: "grocery_agent", UserID: "user-a", ThreadID: "travel-thread-a"},
+	} {
+		if _, err := claimOne(t, pending, identity, other, "approval-1", jsontext.Value(`{"approved":true}`)); !errors.Is(err, agui.ErrPendingToolNotFound) {
+			t.Fatalf("cross-scope claim %s/%s = %v", other.AppName, other.ThreadID, err)
 		}
 	}
-	if err := pending.Resolve(t.Context(), identity, scope.AppName, scope.ThreadID, "approval-1", jsontext.Value(`{"approved":true}`)); err != nil {
-		t.Fatal(err)
-	}
-	response, err := pending.Take(t.Context(), identity, scope.AppName, scope.ThreadID, "approval-1")
+	response, err := claimOne(t, pending, identity, scope, "approval-1", jsontext.Value(`{"approved":true}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,10 +77,10 @@ func TestApprovalResultResumesOnlyOriginalTravelThread(t *testing.T) {
 		Action string `json:"action"`
 	}
 	if !ok || json.Unmarshal(requestJSON, &request) != nil {
-		t.Fatalf("Take() request = %#v", response.Response["_agui_request"])
+		t.Fatalf("claim request = %#v", response.Response["_agui_request"])
 	}
 	if response.Name != "request_user_approval" || response.Response["approved"] != true || request.Action != "book_flight" {
-		t.Fatalf("Take() = %#v, %v", response, err)
+		t.Fatalf("claim = %#v, %v", response, err)
 	}
 }
 
@@ -83,12 +95,9 @@ func TestRegisterAcceptsNonIdentifierShapedProviderCallID(t *testing.T) {
 	if err := pending.Register(t.Context(), scope, "0", "ask_question", jsontext.Value(`{"question":"..."}`)); err != nil {
 		t.Fatalf("Register() with numeric call ID = %v", err)
 	}
-	if err := pending.Resolve(t.Context(), auth.Identity{UserID: "user-a"}, "oralboards", "thread-a", "0", jsontext.Value(`{"answer":"..."}`)); err != nil {
-		t.Fatalf("Resolve() with numeric call ID = %v", err)
-	}
-	response, err := pending.Take(t.Context(), auth.Identity{UserID: "user-a"}, "oralboards", "thread-a", "0")
+	response, err := claimOne(t, pending, auth.Identity{UserID: "user-a"}, scope, "0", jsontext.Value(`{"answer":"..."}`))
 	if err != nil || response.ID != "0" {
-		t.Fatalf("Take() = %#v, %v", response, err)
+		t.Fatalf("claim = %#v, %v", response, err)
 	}
 }
 
@@ -144,19 +153,20 @@ func TestPendingToolExpiryAndPublicIdentityFailClosed(t *testing.T) {
 	store := newPendingFixture(t)
 	now := time.Date(2026, 7, 10, 12, 0, 0, 0, time.UTC)
 	pending := NewPendingStore(store.db, func() time.Time { return now })
-	if err := pending.Register(t.Context(), agui.ToolScope{AppName: "travel", UserID: "user-a", ThreadID: "thread-a"}, "call-1", "approve", nil); err != nil {
+	scope := agui.ToolScope{AppName: "travel", UserID: "user-a", ThreadID: "thread-a"}
+	if err := pending.Register(t.Context(), scope, "call-1", "approve", nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := pending.Resolve(t.Context(), auth.Identity{UserID: "anonymous", Public: true}, "travel", "thread-a", "call-1", jsontext.Value(`not-json`)); !errors.Is(err, agui.ErrPendingToolNotFound) {
-		t.Fatalf("public Resolve() = %v", err)
+	if _, err := claimOne(t, pending, auth.Identity{UserID: "user-a", Public: true}, scope, "call-1", jsontext.Value(`{}`)); !errors.Is(err, agui.ErrPendingToolNotFound) {
+		t.Fatalf("public claim = %v", err)
 	}
 	now = now.Add(pendingToolTTL + time.Second)
-	if err := pending.Resolve(t.Context(), auth.Identity{UserID: "user-a"}, "travel", "thread-a", "call-1", jsontext.Value(`{}`)); !errors.Is(err, agui.ErrPendingToolNotFound) {
-		t.Fatalf("expired Resolve() = %v", err)
+	if _, err := claimOne(t, pending, auth.Identity{UserID: "user-a"}, scope, "call-1", jsontext.Value(`{}`)); !errors.Is(err, agui.ErrPendingToolNotFound) {
+		t.Fatalf("expired claim = %v", err)
 	}
 }
 
-func TestResolvePersistsOnlyBoundedJSONObject(t *testing.T) {
+func TestClaimConsumesOnlyBoundedJSONObject(t *testing.T) {
 	store := newPendingFixture(t)
 	now := time.Date(2026, 7, 10, 12, 0, 0, 0, time.UTC)
 	pending := NewPendingStore(store.db, func() time.Time { return now })
@@ -174,21 +184,23 @@ func TestResolvePersistsOnlyBoundedJSONObject(t *testing.T) {
 	}
 	for name, payload := range invalid {
 		t.Run(name, func(t *testing.T) {
-			if err := pending.Resolve(t.Context(), auth.Identity{UserID: "user-a"}, scope.AppName, scope.ThreadID, "call-1", payload); err == nil || errors.Is(err, agui.ErrPendingToolNotFound) {
-				t.Fatalf("Resolve() error = %v, want invalid payload error", err)
+			if _, err := claimOne(t, pending, auth.Identity{UserID: "user-a"}, scope, "call-1", payload); err == nil || errors.Is(err, agui.ErrPendingToolNotFound) {
+				t.Fatalf("claim error = %v, want invalid payload error", err)
 			}
 		})
 	}
-	if err := pending.Resolve(t.Context(), auth.Identity{UserID: "user-a"}, scope.AppName, scope.ThreadID, "call-1", jsontext.Value(" \n {\"approved\":true} \t")); err != nil {
-		t.Fatal(err)
+	if !store.registered(t, scope, "call-1") {
+		t.Fatal("an invalid payload consumed the pending call")
 	}
-	response, err := pending.Take(t.Context(), auth.Identity{UserID: "user-a"}, scope.AppName, scope.ThreadID, "call-1")
+	response, err := claimOne(t, pending, auth.Identity{UserID: "user-a"}, scope, "call-1", jsontext.Value(" \n {\"approved\":true} \t"))
 	if err != nil || response.Response["approved"] != true {
-		t.Fatalf("Take() = %#v, %v", response, err)
+		t.Fatalf("claim = %#v, %v", response, err)
 	}
 }
 
-func TestResolveIsIdempotentUntilTheResultIsConsumed(t *testing.T) {
+// A call can already be resolved when a client retries, for example after a
+// dropped response. Only the identical result may consume it.
+func TestClaimOfResolvedCallAcceptsOnlyTheIdenticalResult(t *testing.T) {
 	store := newPendingFixture(t)
 	now := time.Date(2026, 7, 10, 12, 0, 0, 0, time.UTC)
 	pending := NewPendingStore(store.db, func() time.Time { return now })
@@ -197,19 +209,18 @@ func TestResolveIsIdempotentUntilTheResultIsConsumed(t *testing.T) {
 	if err := pending.Register(t.Context(), scope, "call-1", "confirm_booking", jsontext.Value(`{}`)); err != nil {
 		t.Fatal(err)
 	}
-	result := jsontext.Value(`{"approved":true}`)
-	if err := pending.Resolve(t.Context(), identity, scope.AppName, scope.ThreadID, "call-1", result); err != nil {
+	if _, err := store.db.SQL().ExecContext(t.Context(), `UPDATE pending_client_tools SET status = 'resolved', result_json = ? WHERE call_id = 'call-1'`, `{"approved":true}`); err != nil {
 		t.Fatal(err)
 	}
-	if err := pending.Resolve(t.Context(), identity, scope.AppName, scope.ThreadID, "call-1", result); err != nil {
-		t.Fatalf("retry Resolve() = %v", err)
+	if _, err := claimOne(t, pending, identity, scope, "call-1", jsontext.Value(`{"approved":false}`)); !errors.Is(err, agui.ErrPendingToolNotFound) {
+		t.Fatalf("conflicting retry = %v", err)
 	}
-	if err := pending.Resolve(t.Context(), identity, scope.AppName, scope.ThreadID, "call-1", jsontext.Value(`{"approved":false}`)); !errors.Is(err, agui.ErrPendingToolNotFound) {
-		t.Fatalf("conflicting retry Resolve() = %v", err)
-	}
-	response, err := pending.Take(t.Context(), identity, scope.AppName, scope.ThreadID, "call-1")
+	response, err := claimOne(t, pending, identity, scope, "call-1", jsontext.Value(`{"approved":true}`))
 	if err != nil || response.Response["approved"] != true {
-		t.Fatalf("Take() = %#v, %v", response, err)
+		t.Fatalf("identical retry = %#v, %v", response, err)
+	}
+	if _, err := claimOne(t, pending, identity, scope, "call-1", jsontext.Value(`{"approved":true}`)); !errors.Is(err, agui.ErrPendingToolNotFound) {
+		t.Fatalf("claim after consumption = %v", err)
 	}
 }
 
@@ -251,7 +262,7 @@ func TestClaimBatchAcceptsIdenticalResolvedRetryAndRejectsWrongScope(t *testing.
 	}
 	result := jsontext.Value(`{"approved":true}`)
 	identity := auth.Identity{UserID: scope.UserID}
-	if err := pending.Resolve(t.Context(), identity, scope.AppName, scope.ThreadID, "call-1", result); err != nil {
+	if _, err := store.db.SQL().ExecContext(t.Context(), `UPDATE pending_client_tools SET status = 'resolved', result_json = ? WHERE call_id = 'call-1'`, string(result)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pending.ClaimBatch(t.Context(), auth.Identity{UserID: "user-b"}, scope, []agui.PendingToolResult{{CallID: "call-1", Payload: result}}); !errors.Is(err, agui.ErrPendingToolNotFound) {

@@ -21,14 +21,14 @@ func newFixtureStore(t *testing.T, respond func([]storage.Statement) []storage.R
 }
 
 func mutationResult(changes int64) storage.Result {
-	result := storage.Result{Success: true}
+	result := storage.Result{}
 	result.Meta.Changes = changes
 	return result
 }
 
 func queryResult(t *testing.T, rows ...any) storage.Result {
 	t.Helper()
-	result := storage.Result{Success: true}
+	result := storage.Result{}
 	for _, row := range rows {
 		encoded, err := json.Marshal(row)
 		if err != nil {

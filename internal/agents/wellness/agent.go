@@ -13,10 +13,8 @@ import (
 	"google.golang.org/adk/v2/tool/functiontool"
 )
 
-type ModelSet struct{ Coordinator model.LLM }
-
-func New(models ModelSet, fitnessAgent, groceryAgent agent.Agent, toolsets ...tool.Toolset) (agent.Agent, error) {
-	if models.Coordinator == nil {
+func New(coordinator model.LLM, fitnessAgent, groceryAgent agent.Agent, toolsets ...tool.Toolset) (agent.Agent, error) {
+	if coordinator == nil {
 		return nil, errors.New("wellness coordinator model is required")
 	}
 	if fitnessAgent == nil || fitnessAgent.Name() != fitness.AppName || groceryAgent == nil || groceryAgent.Name() != grocery.AppName {
@@ -28,7 +26,7 @@ func New(models ModelSet, fitnessAgent, groceryAgent agent.Agent, toolsets ...to
 	}
 	return llmagent.New(llmagent.Config{
 		Name: AppName, Description: "In-process grocery and fitness orchestration.", Instruction: Instruction,
-		Model: models.Coordinator, Mode: llmagent.ModeChat, Tools: tools, Toolsets: toolsets,
+		Model: coordinator, Mode: llmagent.ModeChat, Tools: tools, Toolsets: toolsets,
 		SubAgents: []agent.Agent{fitnessAgent, groceryAgent}, BeforeToolCallbacks: []llmagent.BeforeToolCallback{enforceSpecialistOrder},
 	})
 }

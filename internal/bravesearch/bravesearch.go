@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/aranlucas/agents/internal/common"
 
@@ -46,19 +45,13 @@ type Client struct {
 }
 
 func New(client *http.Client, endpoint, apiKey string, maximum int) (*Client, error) {
-	if client == nil {
-		client = common.NewHTTPClient(15*time.Second, defaultMaxBody).Client
-	}
 	endpoint = strings.TrimRight(endpoint, "/")
 	parsed, err := url.Parse(endpoint)
-	if err != nil || parsed.Host == "" || !secureOrLoopback(parsed) {
+	if err != nil || parsed.Host == "" || !secureOrLocal(parsed) {
 		return nil, errors.New("invalid Brave endpoint")
 	}
 	if strings.TrimSpace(apiKey) == "" {
 		return nil, errors.New("missing Brave API key")
-	}
-	if maximum <= 0 || maximum > 20 {
-		maximum = 10
 	}
 	return &Client{
 		client:   &common.HTTPClient{Client: client, MaxBody: defaultMaxBody},
@@ -69,9 +62,6 @@ func New(client *http.Client, endpoint, apiKey string, maximum int) (*Client, er
 }
 
 func (s *Client) Search(ctx context.Context, query string, count int) ([]Result, error) {
-	if s == nil || s.endpoint == nil {
-		return nil, errors.New("brave search endpoint is not configured")
-	}
 	query = strings.TrimSpace(query)
 	if query == "" {
 		return nil, ErrEmptyQuery
@@ -98,11 +88,7 @@ func (s *Client) Search(ctx context.Context, query string, count int) ([]Result,
 	request.Header.Set("X-Subscription-Token", s.apiKey)
 	type braveResponse struct {
 		Web struct {
-			Results []struct {
-				Title       string `json:"title"`
-				URL         string `json:"url"`
-				Description string `json:"description"`
-			} `json:"results"`
+			Results []Result `json:"results"`
 		} `json:"web"`
 	}
 	response, err := s.client.DecodeJSON[braveResponse](ctx, request)
@@ -118,7 +104,7 @@ func (s *Client) Search(ctx context.Context, query string, count int) ([]Result,
 		if err != nil || parsedURL.Scheme != "https" {
 			continue
 		}
-		results = append(results, Result{Title: result.Title, URL: result.URL, Description: result.Description})
+		results = append(results, result)
 	}
 	return results, nil
 }
@@ -128,9 +114,6 @@ func (s *Client) Search(ctx context.Context, query string, count int) ([]Result,
 // schema and error propagation while callers retain control of the tool
 // description shown to the model.
 func (s *Client) SearchTool(description string) (tool.Tool, error) {
-	if s == nil {
-		return nil, errors.New("brave search client is required")
-	}
 	return functiontool.New(functiontool.Config{
 		Name:        "web_search",
 		Description: description,
@@ -140,6 +123,6 @@ func (s *Client) SearchTool(description string) (tool.Tool, error) {
 	})
 }
 
-func secureOrLoopback(parsed *url.URL) bool {
-	return parsed.Scheme == "https" || parsed.Scheme == "http" && (parsed.Hostname() == "127.0.0.1" || parsed.Hostname() == "localhost" || parsed.Hostname() == "::1")
+func secureOrLocal(parsed *url.URL) bool {
+	return parsed.Scheme == "https" || parsed.Scheme == "http" && common.IsLocalHost(parsed.Hostname())
 }

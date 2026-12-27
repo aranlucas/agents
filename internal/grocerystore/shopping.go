@@ -14,7 +14,6 @@ import (
 
 const (
 	shoppingProfileArtifactName = "shopping-profile.json"
-	shoppingProfileResourceType = "shopping_profile"
 )
 
 type PantryItem struct {
@@ -138,36 +137,6 @@ func (s *Store) AddPantryItems(ctx context.Context, userID string, items []Pantr
 	return pantry, nil
 }
 
-func (s *Store) RemovePantryItems(ctx context.Context, userID string, names []string) ([]PantryItem, error) {
-	userID, err := s.shoppingUserID(userID)
-	if err != nil {
-		return nil, err
-	}
-	if len(names) == 0 || len(names) > maxBatchItems {
-		return nil, ErrInvalid
-	}
-	statements := make([]storage.Statement, 0, len(names))
-	for _, raw := range names {
-		name := strings.TrimSpace(raw)
-		if name == "" || len(name) > 500 {
-			return nil, ErrInvalid
-		}
-		statements = append(statements, storage.Statement{
-			SQL:    `DELETE FROM pantry_items WHERE user_id = ? AND name_key = ?`,
-			Params: []any{userID, strings.ToLower(name)},
-		})
-	}
-	if _, err := s.db.Run(ctx, statements...); err != nil {
-		return nil, fmt.Errorf("remove pantry items: %w", err)
-	}
-	pantry, err := s.Pantry(ctx, userID)
-	if err != nil {
-		return nil, err
-	}
-	s.enqueueShoppingProfileSnapshot(userID)
-	return pantry, nil
-}
-
 func (s *Store) SetPantryQuantity(ctx context.Context, userID, name string, quantity float64) ([]PantryItem, error) {
 	userID, err := s.shoppingUserID(userID)
 	if err != nil {
@@ -190,19 +159,6 @@ func (s *Store) SetPantryQuantity(ctx context.Context, userID, name string, quan
 	}
 	s.enqueueShoppingProfileSnapshot(userID)
 	return pantry, nil
-}
-
-func (s *Store) ClearPantry(ctx context.Context, userID string) error {
-	userID, err := s.shoppingUserID(userID)
-	if err != nil {
-		return err
-	}
-	statements := []storage.Statement{{SQL: `DELETE FROM pantry_items WHERE user_id = ?`, Params: []any{userID}}}
-	if _, err := s.db.Run(ctx, statements...); err != nil {
-		return fmt.Errorf("clear pantry: %w", err)
-	}
-	s.enqueueShoppingProfileSnapshot(userID)
-	return nil
 }
 
 func (s *Store) Equipment(ctx context.Context, userID string) ([]EquipmentItem, error) {
@@ -268,49 +224,6 @@ func (s *Store) AddEquipment(ctx context.Context, userID string, items []Equipme
 	}
 	s.enqueueShoppingProfileSnapshot(userID)
 	return equipment, nil
-}
-
-func (s *Store) RemoveEquipment(ctx context.Context, userID string, names []string) ([]EquipmentItem, error) {
-	userID, err := s.shoppingUserID(userID)
-	if err != nil {
-		return nil, err
-	}
-	if len(names) == 0 || len(names) > maxBatchItems {
-		return nil, ErrInvalid
-	}
-	statements := make([]storage.Statement, 0, len(names))
-	for _, raw := range names {
-		name := strings.TrimSpace(raw)
-		if name == "" || len(name) > 500 {
-			return nil, ErrInvalid
-		}
-		statements = append(statements, storage.Statement{
-			SQL:    `DELETE FROM equipment_items WHERE user_id = ? AND name_key = ?`,
-			Params: []any{userID, strings.ToLower(name)},
-		})
-	}
-	if _, err := s.db.Run(ctx, statements...); err != nil {
-		return nil, fmt.Errorf("remove equipment: %w", err)
-	}
-	equipment, err := s.Equipment(ctx, userID)
-	if err != nil {
-		return nil, err
-	}
-	s.enqueueShoppingProfileSnapshot(userID)
-	return equipment, nil
-}
-
-func (s *Store) ClearEquipment(ctx context.Context, userID string) error {
-	userID, err := s.shoppingUserID(userID)
-	if err != nil {
-		return err
-	}
-	statements := []storage.Statement{{SQL: `DELETE FROM equipment_items WHERE user_id = ?`, Params: []any{userID}}}
-	if _, err := s.db.Run(ctx, statements...); err != nil {
-		return fmt.Errorf("clear equipment: %w", err)
-	}
-	s.enqueueShoppingProfileSnapshot(userID)
-	return nil
 }
 
 func (s *Store) RecordOrder(ctx context.Context, userID string, order Order, now time.Time) (Order, error) {
@@ -390,48 +303,6 @@ func (s *Store) RecordOrder(ctx context.Context, userID string, order Order, now
 	return order, nil
 }
 
-func (s *Store) RecentOrders(ctx context.Context, userID string, limit int) ([]Order, error) {
-	userID, err := s.shoppingUserID(userID)
-	if err != nil {
-		return nil, err
-	}
-	if limit <= 0 {
-		limit = 10
-	}
-	if limit > 50 {
-		limit = 50
-	}
-	results, err := s.db.Run(
-		ctx,
-		storage.Statement{
-			SQL: `SELECT id, total_items, estimated_total, placed_at, location_id, notes
-			      FROM shopping_orders WHERE user_id = ? ORDER BY placed_at DESC, id DESC LIMIT ?`,
-			Params: []any{userID, limit},
-		},
-		storage.Statement{
-			SQL: `SELECT soi.order_id, soi.position, soi.upc, soi.name, soi.quantity, soi.price,
-			             opr.provider AS product_provider, opr.product_id AS product_id
-			      FROM shopping_order_items soi JOIN shopping_orders so ON so.id = soi.order_id
-			      LEFT JOIN shopping_order_item_product_refs opr ON opr.order_id = soi.order_id AND opr.position = soi.position
-			      WHERE so.user_id = ? AND soi.order_id IN (
-			        SELECT id FROM shopping_orders WHERE user_id = ? ORDER BY placed_at DESC, id DESC LIMIT ?
-			      ) ORDER BY so.placed_at DESC, soi.position`,
-			Params: []any{userID, userID, limit},
-		},
-	)
-	if err != nil {
-		return nil, fmt.Errorf("load recent shopping orders: %w", err)
-	}
-	if len(results) == 0 {
-		return []Order{}, nil
-	}
-	var itemRows []jsontext.Value
-	if len(results) > 1 {
-		itemRows = results[1].Rows
-	}
-	return decodeRecentOrders(results[0].Rows, itemRows)
-}
-
 func decodeRecentOrders(orderRows, itemRows []jsontext.Value) ([]Order, error) {
 	orders := []Order{}
 	orderIndexes := make(map[string]int, len(orderRows))
@@ -469,28 +340,6 @@ func decodeRecentOrders(orderRows, itemRows []jsontext.Value) ([]Order, error) {
 		orders[index].Items = append(orders[index].Items, OrderItem{Product: product, UPC: row.UPC, Name: row.Name, Quantity: row.Quantity, Price: row.Price})
 	}
 	return orders, nil
-}
-
-func (s *Store) PreferredStore(ctx context.Context, userID string) (*PreferredStore, error) {
-	userID, err := s.shoppingUserID(userID)
-	if err != nil {
-		return nil, err
-	}
-	results, err := s.db.Run(ctx, storage.Statement{
-		SQL: `SELECT COALESCE(psp.provider, 'kroger') AS provider,
-		             ps.location_id, ps.name, ps.address, ps.chain, ps.set_at
-		      FROM preferred_stores ps
-		      LEFT JOIN preferred_store_providers psp ON psp.user_id = ps.user_id
-		      WHERE ps.user_id = ? LIMIT 1`,
-		Params: []any{userID},
-	})
-	if err != nil {
-		return nil, fmt.Errorf("load preferred store: %w", err)
-	}
-	if len(results) == 0 || len(results[0].Rows) == 0 {
-		return nil, nil
-	}
-	return decodePreferredStore(results[0].Rows)
 }
 
 func decodePreferredStore(rows []jsontext.Value) (*PreferredStore, error) {
@@ -564,48 +413,6 @@ func (s *Store) SetPreferredStore(ctx context.Context, userID string, store Pref
 	return *canonical, nil
 }
 
-func (s *Store) ClearPreferredStore(ctx context.Context, userID string) error {
-	userID, err := s.shoppingUserID(userID)
-	if err != nil {
-		return err
-	}
-	statements := []storage.Statement{
-		{SQL: `DELETE FROM preferred_store_providers WHERE user_id = ?`, Params: []any{userID}},
-		{SQL: `DELETE FROM preferred_stores WHERE user_id = ?`, Params: []any{userID}},
-	}
-	if _, err := s.db.Run(ctx, statements...); err != nil {
-		return fmt.Errorf("clear preferred store: %w", err)
-	}
-	s.enqueueShoppingProfileSnapshot(userID)
-	return nil
-}
-
-func (s *Store) FrequentItems(ctx context.Context, userID string) ([]FrequentItem, error) {
-	userID, err := s.shoppingUserID(userID)
-	if err != nil {
-		return nil, err
-	}
-	results, err := s.db.Run(ctx, storage.Statement{
-		SQL: `SELECT MIN(soi.name) AS name, COALESCE(MIN(NULLIF(soi.upc, '')), '') AS upc,
-		             MIN(opr.provider) AS product_provider, MIN(opr.product_id) AS product_id,
-		             COUNT(DISTINCT soi.order_id) AS orders, SUM(soi.quantity) AS total_quantity
-		      FROM shopping_order_items soi JOIN shopping_orders so ON so.id = soi.order_id
-		      LEFT JOIN shopping_order_item_product_refs opr ON opr.order_id = soi.order_id AND opr.position = soi.position
-		      WHERE so.user_id = ?
-		      GROUP BY opr.provider, opr.product_id,
-		        CASE WHEN opr.provider IS NULL OR opr.product_id IS NULL THEN lower(soi.name) ELSE '' END
-		      ORDER BY COUNT(DISTINCT soi.order_id) DESC, lower(MIN(soi.name)), MIN(soi.name) LIMIT 20`,
-		Params: []any{userID},
-	})
-	if err != nil {
-		return nil, fmt.Errorf("load frequent shopping items: %w", err)
-	}
-	if len(results) == 0 {
-		return []FrequentItem{}, nil
-	}
-	return decodeFrequentItems(results[0].Rows)
-}
-
 func decodeFrequentItems(rows []jsontext.Value) ([]FrequentItem, error) {
 	items := []FrequentItem{}
 	for _, raw := range rows {
@@ -623,22 +430,6 @@ func decodeFrequentItems(rows []jsontext.Value) ([]FrequentItem, error) {
 		items = append(items, row.FrequentItem)
 	}
 	return items, nil
-}
-
-func (s *Store) ShoppingProfile(ctx context.Context, userID string) (ShoppingProfile, error) {
-	userID, err := s.shoppingUserID(userID)
-	if err != nil {
-		return ShoppingProfile{}, err
-	}
-	return s.loadShoppingProfile(ctx, userID)
-}
-
-func (s *Store) loadShoppingProfile(ctx context.Context, userID string) (ShoppingProfile, error) {
-	snapshot, err := s.loadShoppingProfileSnapshot(ctx, userID)
-	if err != nil {
-		return ShoppingProfile{}, err
-	}
-	return snapshot.Profile, nil
 }
 
 type shoppingProfileArtifactReference struct {

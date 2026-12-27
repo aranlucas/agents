@@ -19,6 +19,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/aranlucas/agents/internal/common"
+
 	"github.com/go-jose/go-jose/v4"
 	"github.com/go-jose/go-jose/v4/jwt"
 )
@@ -33,6 +35,9 @@ const (
 	clockLeeway       = 0
 	// forcedRefreshInterval bounds JWKS fetches for unknown key IDs.
 	forcedRefreshInterval = 30 * time.Second
+	// failedRefreshBackoff keeps an outage at the key service from turning
+	// every token validation into another remote fetch.
+	failedRefreshBackoff = 5 * time.Second
 )
 
 var errInvalidToken = errors.New("invalid bearer token")
@@ -56,9 +61,7 @@ type TokenVerifier interface {
 
 // Claims are the verified access-token claims the gateway relies on.
 type Claims struct {
-	Subject  string
-	ClientID string
-	Scopes   []string
+	Subject string
 }
 
 // Requirements describe the access tokens one resource accepts.
@@ -105,8 +108,7 @@ func (v *Verifier) Verify(ctx context.Context, token string) (Identity, error) {
 
 // accessTokenClaims are the non-registered claims the shared auth issues.
 type accessTokenClaims struct {
-	ClientID string `json:"client_id"`
-	Scope    string `json:"scope"`
+	Scope string `json:"scope"`
 	// Confirmation binds the token to a client key (RFC 7800). This gateway
 	// cannot check proof of possession, so it rejects bound tokens rather than
 	// accepting them as bearer tokens.
@@ -149,7 +151,7 @@ func (v *Verifier) Claims(ctx context.Context, raw string) (Claims, error) {
 	if !slices.Contains(scopes, v.requirements.Scope) || extra.Confirmation != nil {
 		return Claims{}, errInvalidToken
 	}
-	return Claims{Subject: subject, ClientID: extra.ClientID, Scopes: scopes}, nil
+	return Claims{Subject: subject}, nil
 }
 
 // accessTokenType accepts RFC 9068's "at+jwt" type in either spelling. It
@@ -196,21 +198,19 @@ type KeySet struct {
 	keys      map[string]*rsa.PublicKey
 	expires   time.Time
 	refreshed time.Time
+	failedAt  time.Time
+	failure   error
 }
 
 // NewKeySet reads keys from jwksURL. It must use HTTPS; loopback HTTP is
 // accepted only for local fixtures.
 func NewKeySet(jwksURL string, client *http.Client) (*KeySet, error) {
 	parsed, err := url.Parse(strings.TrimSpace(jwksURL))
-	if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && (parsed.Scheme != "http" || !isLoopbackHost(parsed.Hostname()))) {
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && (parsed.Scheme != "http" || !common.IsLocalHost(parsed.Hostname()))) {
 		return nil, errors.New("invalid JWKS URL")
 	}
 	if client == nil {
 		client = &http.Client{Timeout: 10 * time.Second}
-	} else if client.Timeout <= 0 {
-		clone := *client
-		clone.Timeout = 10 * time.Second
-		client = &clone
 	}
 	return &KeySet{url: parsed.String(), client: client, now: time.Now}, nil
 }
@@ -229,9 +229,17 @@ func (k *KeySet) key(ctx context.Context, kid string) (*rsa.PublicKey, error) {
 			return nil, errors.New("unknown signing key")
 		}
 	}
+	if k.failure != nil && now.Sub(k.failedAt) < failedRefreshBackoff {
+		return nil, k.failure
+	}
 	if err := k.refreshLocked(ctx, now); err != nil {
+		// A canceled caller says nothing about the key service.
+		if ctx.Err() == nil {
+			k.failedAt, k.failure = now, err
+		}
 		return nil, err
 	}
+	k.failure = nil
 	key := k.keys[kid]
 	if key == nil {
 		return nil, errors.New("unknown signing key")
@@ -295,8 +303,4 @@ func cacheMaxAge(value string) time.Duration {
 		}
 	}
 	return defaultJWKSMaxAge
-}
-
-func isLoopbackHost(host string) bool {
-	return host == "localhost" || host == "127.0.0.1" || host == "::1"
 }

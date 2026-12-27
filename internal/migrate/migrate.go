@@ -18,7 +18,7 @@ const migrationTimeout = 2 * time.Minute
 
 type migrator interface {
 	Migrate(context.Context) error
-	SchemaHealth(context.Context) error
+	Health(context.Context) error
 	Close() error
 }
 
@@ -44,7 +44,7 @@ func run(ctx context.Context, getenv func(string) string, open migratorFactory) 
 	if err := db.Migrate(ctx); err != nil {
 		return fmt.Errorf("apply migrations: %w", err)
 	}
-	if err := db.SchemaHealth(ctx); err != nil {
+	if err := db.Health(ctx); err != nil {
 		return fmt.Errorf("verify schema %s: %w", storage.LatestMigrationVersion, err)
 	}
 	slog.Info("database schema is ready", "path", path, "version", storage.LatestMigrationVersion)

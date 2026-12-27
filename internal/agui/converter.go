@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -56,9 +57,6 @@ type streamConverter struct {
 }
 
 func newStreamConverter(ctx context.Context, ids events.IDGenerator, state stateDocument, pending PendingTools, scope ToolScope, clientToolNames map[string]bool, smoothing config.StreamSmoothing, rootAuthor ...string) *streamConverter {
-	if ids == nil {
-		ids = events.NewDefaultIDGenerator()
-	}
 	if state == nil {
 		state = make(stateDocument)
 	}
@@ -136,7 +134,7 @@ func (c *streamConverter) convertFinal(event *session.Event, content *genai.Cont
 	// emits nothing, Flush can still close lanes already visible to the client,
 	// and no invisible pending call remains in the database.
 	var toolEvents []events.Event
-	var registrations []pendingRegistration
+	var registrations []PendingToolCall
 	if content != nil {
 		for _, part := range content.Parts {
 			if part == nil {
@@ -168,11 +166,7 @@ func (c *streamConverter) convertFinal(event *session.Event, content *genai.Cont
 		return nil, fmt.Errorf("convert state delta: %w", err)
 	}
 	if len(registrations) > 0 {
-		batch := make([]PendingToolCall, 0, len(registrations))
-		for _, registration := range registrations {
-			batch = append(batch, PendingToolCall{CallID: registration.id, ToolName: registration.name, Args: registration.args})
-		}
-		if err := c.pending.RegisterBatch(c.ctx, c.scope, batch); err != nil {
+		if err := c.pending.RegisterBatch(c.ctx, c.scope, registrations); err != nil {
 			return nil, fmt.Errorf("register model client tool calls: %w", err)
 		}
 	}
@@ -273,9 +267,6 @@ func (c *streamConverter) openText() []events.Event {
 }
 
 func (c *streamConverter) textContentEvents(messageID, text string) []events.Event {
-	if text == "" {
-		return nil
-	}
 	if !c.smoothing.Enabled || c.smoothing.CharsPerChunk <= 0 {
 		return []events.Event{events.NewTextMessageContentEvent(messageID, text)}
 	}
@@ -291,34 +282,15 @@ func (c *streamConverter) textContentEvents(messageID, text string) []events.Eve
 func splitTextChunks(text string, cfg config.StreamSmoothing) []string {
 	switch cfg.Chunking {
 	case "line":
-		return splitByLine(text)
+		return slices.Collect(strings.Lines(text))
 	case "char":
 		return splitIntoRuneChunks(text, cfg.CharsPerChunk)
-	case "word":
-		fallthrough
 	default:
 		return splitByWord(text)
 	}
 }
 
-func splitByLine(text string) []string {
-	if text == "" {
-		return nil
-	}
-	lines := strings.SplitAfter(text, "\n")
-	if len(lines) == 0 {
-		return []string{text}
-	}
-	if strings.HasSuffix(text, "\n") {
-		return lines
-	}
-	return lines
-}
-
 func splitByWord(text string) []string {
-	if text == "" {
-		return nil
-	}
 	runes := []rune(text)
 	var chunks []string
 	for i := 0; i < len(runes); {
@@ -339,24 +311,13 @@ func splitByWord(text string) []string {
 			i = j
 		}
 	}
-	if len(chunks) == 0 {
-		return []string{text}
-	}
 	return chunks
 }
 
 func splitIntoRuneChunks(text string, chunkSize int) []string {
-	if chunkSize <= 0 {
-		return []string{text}
-	}
-	parts := []rune(text)
-	if len(parts) <= chunkSize {
-		return []string{text}
-	}
-	out := make([]string, 0, (len(parts)+chunkSize-1)/chunkSize)
-	for i := 0; i < len(parts); i += chunkSize {
-		j := min(i+chunkSize, len(parts))
-		out = append(out, string(parts[i:j]))
+	var out []string
+	for chunk := range slices.Chunk([]rune(text), chunkSize) {
+		out = append(out, string(chunk))
 	}
 	return out
 }
@@ -393,13 +354,7 @@ func (c *streamConverter) closeReasoning() []events.Event {
 	}
 }
 
-type pendingRegistration struct {
-	id   string
-	name string
-	args []byte
-}
-
-func (c *streamConverter) toolCallEvents(call *genai.FunctionCall) ([]events.Event, *pendingRegistration, error) {
+func (c *streamConverter) toolCallEvents(call *genai.FunctionCall) ([]events.Event, *PendingToolCall, error) {
 	// Model-echoed names only need the AG-UI SDK's contract, which requires a
 	// name to be non-empty and nothing more (ToolCallStartEvent.Validate).
 	// ClientToolName stays an input-side contract for frontend declarations
@@ -416,15 +371,11 @@ func (c *streamConverter) toolCallEvents(call *genai.FunctionCall) ([]events.Eve
 	if !ClientCallID.MatchString(id) {
 		return nil, nil, errors.New("invalid model tool call ID")
 	}
-	args := call.Args
-	if args == nil {
-		args = map[string]any{}
-	}
-	encoded, err := json.Marshal(args)
+	encoded, err := json.Marshal(call.Args)
 	if err != nil {
 		return nil, nil, errors.New("encode model tool call arguments")
 	}
-	var registration *pendingRegistration
+	var registration *PendingToolCall
 	if c.pending != nil && c.clientToolNames[call.Name] {
 		// Stage pre-registration: client_tools.go's proxy tool
 		// tool closure is the authoritative Register call (it runs with
@@ -436,7 +387,7 @@ func (c *streamConverter) toolCallEvents(call *genai.FunctionCall) ([]events.Eve
 		// TOOL_CALL_* frame is written to the SSE response, closes that
 		// gap: PendingStore.Register is idempotent (ON CONFLICT DO
 		// NOTHING), so the tool's later call is a harmless no-op.
-		registration = &pendingRegistration{id: id, name: call.Name, args: encoded}
+		registration = &PendingToolCall{CallID: id, ToolName: call.Name, Args: encoded}
 	}
 	return []events.Event{
 		events.NewToolCallStartEvent(id, call.Name),
@@ -449,11 +400,7 @@ func (c *streamConverter) toolResultEvents(response *genai.FunctionResponse) ([]
 	if response == nil || !ClientCallID.MatchString(response.ID) {
 		return nil, errors.New("invalid model tool result ID")
 	}
-	payload := response.Response
-	if payload == nil {
-		payload = map[string]any{}
-	}
-	encoded, err := json.Marshal(payload)
+	encoded, err := json.Marshal(response.Response)
 	if err != nil {
 		return nil, errors.New("encode model tool result")
 	}
@@ -507,8 +454,6 @@ func classifyError(err error) (code, message string) {
 		return "provider_error", "the model provider is unavailable; try again shortly"
 	}
 	switch {
-	case err == nil:
-		return "internal_error", "the agent run failed"
 	case errors.Is(err, context.DeadlineExceeded):
 		return "timeout", "the agent run timed out"
 	case errors.Is(err, context.Canceled):

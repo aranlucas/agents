@@ -33,7 +33,8 @@ fmt:
 VARLOCK := npx --yes varlock@1.26.0
 
 dev:
-	$(VARLOCK) run --inject vars -- portless run --name agents go run ./cmd/agents
+	$(VARLOCK) run --inject vars -- env -u RAILWAY_ENVIRONMENT_ID -u RAILWAY_ENVIRONMENT_NAME \
+		-u RAILWAY_PROJECT_ID -u RAILWAY_SERVICE_ID portless run --name agents go run ./cmd/agents
 
 # Live provider evaluation; uses synthetic facts and writes artifacts/recall.
 recall:

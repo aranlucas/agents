@@ -3,6 +3,7 @@ package grocery
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -111,5 +112,28 @@ func TestSetRecipeWritesCompleteStructuredDraft(t *testing.T) {
 	recipe := result.state.Recipe
 	if recipe == nil || recipe.Title != "Pasta" || len(recipe.Ingredients) != 1 || len(recipe.Steps) != 1 || recipe.Steps[0] != "Boil pasta" {
 		t.Fatalf("recipe = %#v, response = %v", recipe, result.responses)
+	}
+}
+
+func TestShoppingListTitleLimitCountsCharactersNotBytes(t *testing.T) {
+	for name, test := range map[string]struct {
+		title string
+		ok    bool
+	}{
+		"70 Cyrillic characters":  {strings.Repeat("с", 70), true},
+		"120 Cyrillic characters": {strings.Repeat("с", 120), true},
+		"121 Cyrillic characters": {strings.Repeat("с", 121), false},
+		"121 ASCII characters":    {strings.Repeat("a", 121), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var state GroceryState
+			result, err := setShoppingList(&state, ShoppingListArgs{Title: test.title, Items: []string{"milk"}})
+			if err != nil || result.OK != test.ok {
+				t.Fatalf("result = %#v, err = %v, want ok=%v", result, err, test.ok)
+			}
+			if test.ok != (state.ListTitle == test.title) {
+				t.Fatalf("saved title = %q", state.ListTitle)
+			}
+		})
 	}
 }

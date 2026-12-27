@@ -18,6 +18,7 @@ import (
 	"github.com/aranlucas/agents/internal/agents/wellness"
 
 	"google.golang.org/adk/v2/agent"
+	"google.golang.org/adk/v2/session"
 )
 
 // Built is one constructed agent ready for eval, plus any provider
@@ -26,8 +27,11 @@ type Built struct {
 	Name          string
 	Agent         agent.Agent
 	StateDefaults func() map[string]any
-	Notes         []string
-	close         func() error
+	// Sessions is shared with the toolsets that read the conversation, such as
+	// record_recent_activities, which checks quotes against what the person said.
+	Sessions session.Service
+	Notes    []string
+	close    func() error
 }
 
 func (b Built) Close() error {
@@ -37,7 +41,11 @@ func (b Built) Close() error {
 	return nil
 }
 
-func newModel(providers map[string]config.Provider, policy providerpolicy.Policy, notes *[]string) (*openai.Model, error) {
+func newAgentModel(providers map[string]config.Provider, workload providerpolicy.Workload, notes *[]string) (*openai.Model, error) {
+	policy, err := providerpolicy.Agent(workload)
+	if err != nil {
+		return nil, err
+	}
 	provider, note, err := providerpolicy.ResolveEval(providers, policy)
 	if err != nil {
 		return nil, err
@@ -46,14 +54,6 @@ func newModel(providers map[string]config.Provider, policy providerpolicy.Policy
 		*notes = append(*notes, note)
 	}
 	return openai.New(provider, nil, noopLimiter{}), nil
-}
-
-func newAgentModel(providers map[string]config.Provider, workload providerpolicy.Workload, notes *[]string) (*openai.Model, error) {
-	policy, err := providerpolicy.Agent(workload)
-	if err != nil {
-		return nil, err
-	}
-	return newModel(providers, policy, notes)
 }
 
 func buildAgent(ctx context.Context, name string, providers map[string]config.Provider) (Built, error) {
@@ -80,8 +80,9 @@ func buildAgent(ctx context.Context, name string, providers map[string]config.Pr
 		if err != nil {
 			return Built{}, err
 		}
-		built, err := fitness.New(m, nil, nil)
-		return Built{Name: name, Agent: built, StateDefaults: fitness.StateDefaults, Notes: notes}, err
+		sessions, activities := session.InMemoryService(), newMemoryActivities()
+		built, err := fitness.New(m, activities, nil, fitness.NewActivityLog(activities, sessions, time.Now))
+		return Built{Name: name, Agent: built, StateDefaults: fitness.StateDefaults, Sessions: sessions, Notes: notes}, err
 
 	case "grocery":
 		m, err := newAgentModel(providers, providerpolicy.Grocery, &notes)
@@ -98,7 +99,8 @@ func buildAgent(ctx context.Context, name string, providers map[string]config.Pr
 		if err != nil {
 			return Built{}, err
 		}
-		fitnessTask, err := fitness.NewTask(fm, nil, nil)
+		sessions, activities := session.InMemoryService(), newMemoryActivities()
+		fitnessTask, err := fitness.NewTask(fm, activities, nil, fitness.NewActivityLog(activities, sessions, time.Now))
 		if err != nil {
 			return Built{}, fmt.Errorf("build fitness task agent: %w", err)
 		}
@@ -112,8 +114,8 @@ func buildAgent(ctx context.Context, name string, providers map[string]config.Pr
 		if err != nil {
 			return Built{}, fmt.Errorf("build grocery task agent: %w", err)
 		}
-		built, err := wellness.New(wellness.ModelSet{Coordinator: fm}, fitnessTask, groceryTask)
-		return Built{Name: name, Agent: built, StateDefaults: wellness.StateDefaults, Notes: notes}, err
+		built, err := wellness.New(fm, fitnessTask, groceryTask)
+		return Built{Name: name, Agent: built, StateDefaults: wellness.StateDefaults, Sessions: sessions, Notes: notes}, err
 
 	}
 	return Built{}, fmt.Errorf("unknown agent %q", name)

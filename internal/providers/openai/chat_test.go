@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/aranlucas/agents/internal/config"
+	"github.com/aranlucas/agents/internal/providererrors"
 	"google.golang.org/adk/v2/model"
 	"google.golang.org/genai"
 )
@@ -22,7 +23,7 @@ func TestChatCompletionsStreamsToolsAndUsage(t *testing.T) {
 			t.Error(err)
 			return
 		}
-		if request["model"] != "test-model" || request["reasoning_effort"] != "low" || request["reasoning"] != nil {
+		if request["model"] != "test-model" || request["reasoning_effort"] != nil || request["reasoning"] != nil {
 			t.Errorf("model/reasoning = %#v", request)
 		}
 		if len(request["messages"].([]any)) != 1 || len(request["tools"].([]any)) != 1 {
@@ -38,7 +39,7 @@ func TestChatCompletionsStreamsToolsAndUsage(t *testing.T) {
 	}))
 	defer server.Close()
 	provider := testProvider("chat", server.URL+"/v1")
-	provider.API, provider.ReasoningEffort = config.ChatCompletionsAPI, "low"
+	provider.API = config.ChatCompletionsAPI
 	responses, errs := collect(New(provider, server.Client(), allowLimiter{}).GenerateContent(t.Context(), toolRequest(), true))
 	if len(errs) != 0 {
 		t.Fatalf("errors = %v", errs)
@@ -113,7 +114,7 @@ func TestInvalidProviderAPIIsRejectedBeforeNetwork(t *testing.T) {
 	if len(errs) != 1 {
 		t.Fatalf("errors = %v", errs)
 	}
-	if failure, ok := errors.AsType[*ProviderError](errs[0]); !ok || failure.Kind != ProviderErrorConfiguration {
+	if failure, ok := errors.AsType[*ProviderError](errs[0]); !ok || failure.Kind != providererrors.Configuration {
 		t.Fatalf("errors = %v", errs)
 	}
 }

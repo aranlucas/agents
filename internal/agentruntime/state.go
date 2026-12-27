@@ -3,6 +3,7 @@ package agentruntime
 import (
 	json "encoding/json/v2"
 	"maps"
+	"slices"
 
 	"google.golang.org/adk/v2/session"
 )
@@ -13,6 +14,18 @@ func StateMap(value any) map[string]any {
 	var values map[string]any
 	_ = json.Unmarshal(encoded, &values)
 	return values
+}
+
+// SetState writes every value into the session state, stopping at the first
+// error. Keys are written in sorted order, so a failure always leaves the same
+// keys written.
+func SetState(state session.State, values map[string]any) error {
+	for _, key := range slices.Sorted(maps.Keys(values)) {
+		if err := state.Set(key, values[key]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func ReadState[T any](source session.ReadonlyState, defaults T) T {

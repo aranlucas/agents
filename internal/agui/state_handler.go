@@ -96,10 +96,7 @@ func StateHandler(registry *agentruntime.Registry, sessions session.Service) htt
 			return
 		}
 
-		identity, ok := auth.FromContext(r.Context())
-		if !ok {
-			identity = auth.Identity{UserID: "anonymous", Public: true}
-		}
+		identity := requestIdentity(r.Context())
 		ctx, cancel := context.WithTimeout(r.Context(), entry.Timeout)
 		defer cancel()
 
@@ -110,8 +107,6 @@ func StateHandler(registry *agentruntime.Registry, sessions session.Service) htt
 			return
 		}
 
-		if err := common.WriteJSON(w, http.StatusOK, response); err != nil {
-			log.Printf("write JSON response: %v", err)
-		}
+		common.WriteJSONAndLogError(w, http.StatusOK, response)
 	})
 }

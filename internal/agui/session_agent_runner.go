@@ -7,10 +7,8 @@ import (
 	"log"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/aranlucas/agents/internal/agentruntime"
-	"github.com/aranlucas/agents/internal/auth"
 	"github.com/aranlucas/agents/internal/common"
 	"github.com/aranlucas/agents/internal/observability"
 
@@ -19,21 +17,19 @@ import (
 )
 
 // SessionAgentRunner is the gateway's concrete CopilotKit runner. ADK's SQLite-backed
-// session service owns durable state and event history. An optional
-// ActiveRunStore coordinates ownership, replay, and stop across replicas.
-// Unlike IntelligenceAgentRunner, it does not require a managed control plane
+// session service owns durable state and event history, and one in-process
+// registry owns active runs, replay and stop. Unlike IntelligenceAgentRunner, it does not require a managed control plane
 // or realtime metadata subscription.
 type SessionAgentRunner struct {
 	sessions session.Service
 	active   *activeRuns
-	store    ActiveRunStore
 }
 
-func NewSessionAgentRunner(sessions session.Service, store ActiveRunStore) (*SessionAgentRunner, error) {
+func NewSessionAgentRunner(sessions session.Service) (*SessionAgentRunner, error) {
 	if sessions == nil {
 		return nil, errors.New("session service is required")
 	}
-	return &SessionAgentRunner{sessions: sessions, active: newActiveRuns(store), store: store}, nil
+	return &SessionAgentRunner{sessions: sessions, active: newActiveRuns()}, nil
 }
 
 func (r *SessionAgentRunner) newRunHandler(entry agentruntime.Entry, opts ...Option) (http.Handler, error) {
@@ -49,10 +45,7 @@ func (r *SessionAgentRunner) connectHandler(agent copilotKitAgent) http.Handler 
 			writeJSONErrorMessage(w, http.StatusBadRequest, "Invalid request body", err.Error())
 			return
 		}
-		identity, ok := auth.FromContext(request.Context())
-		if !ok {
-			identity = auth.Identity{UserID: "anonymous", Public: true}
-		}
+		identity := requestIdentity(request.Context())
 		key := runKey{
 			AppName:    agent.entry.AppName,
 			AgentRoute: agent.entry.Route,
@@ -61,24 +54,10 @@ func (r *SessionAgentRunner) connectHandler(agent copilotKitAgent) http.Handler 
 		}
 
 		local := r.active.lookup(key)
-		var durableKey ActiveRunKey
-		var stored *ActiveRunSnapshot
-		if local == nil && r.store != nil {
-			durableKey = ActiveRunKey{AppName: key.AppName, UserID: key.UserID, ThreadID: key.ThreadID}
-			stored, err = r.store.CurrentActiveRun(request.Context(), durableKey)
-			if err != nil && !errors.Is(err, ErrActiveRunNotFound) {
-				log.Printf("CopilotKit connect: active-run lookup failed for agent=%s thread=%s: %v", agent.id, input.ThreadID, err)
-				writeJSONError(w, http.StatusInternalServerError, "state_unavailable")
-				return
-			}
-			if errors.Is(err, ErrActiveRunNotFound) {
-				stored = nil
-			}
-		}
 
 		var state stateResponse
 		ctx := request.Context()
-		if local == nil && stored == nil {
+		if local == nil {
 			var cancel context.CancelFunc
 			ctx, cancel = context.WithTimeout(request.Context(), agent.entry.Timeout)
 			defer cancel()
@@ -109,32 +88,14 @@ func (r *SessionAgentRunner) connectHandler(agent copilotKitAgent) http.Handler 
 			}
 		}
 		defer func() {
-			recovered := recover()
-			if recovered == nil {
-				return
-			}
-			panicErr := fmt.Errorf("AG-UI connect panic: %v", recovered)
-			terminalCtx := context.WithoutCancel(request.Context())
-			log.Printf("CopilotKit connect panicked: agent=%s thread=%s", agent.id, input.ThreadID)
-			observability.CaptureError(terminalCtx, panicErr, observability.ErrorDetails{
-				Operation: "agent.connect",
-				Tags:      map[string]string{"agent.app_name": agent.entry.AppName, "agent.route": agent.entry.Route},
-				Context:   map[string]any{"run_id": input.RunID, "thread_id": input.ThreadID},
-			})
-			if err := emitter.Emit(terminalCtx, sanitizeRunError(input.RunID, panicErr)); err != nil && !errors.Is(err, errEventAfterTerminal) {
-				log.Printf("CopilotKit connect: panic terminal emission failed for agent=%s thread=%s: %v", agent.id, input.ThreadID, err)
+			if recovered := recover(); recovered != nil {
+				emitFailure(fmt.Errorf("AG-UI connect panic: %v", recovered))
 			}
 		}()
 		if local != nil {
 			if err := local.replay(request.Context(), func(encoded []byte) error {
 				return emitter.emitEncoded(request.Context(), encoded)
 			}); err != nil && request.Context().Err() == nil {
-				emitFailure(err)
-			}
-			return
-		}
-		if stored != nil {
-			if err := r.replayDurableRun(request.Context(), durableKey, stored, emitter); err != nil && request.Context().Err() == nil {
 				emitFailure(err)
 			}
 			return
@@ -162,36 +123,6 @@ func (r *SessionAgentRunner) connectHandler(agent copilotKitAgent) http.Handler 
 	})
 }
 
-func (r *SessionAgentRunner) replayDurableRun(ctx context.Context, key ActiveRunKey, snapshot *ActiveRunSnapshot, emitter *replayAwareEmitter) error {
-	if snapshot == nil || snapshot.RunID == "" {
-		return ErrActiveRunNotFound
-	}
-	cursor := int64(0)
-	for {
-		for _, encoded := range snapshot.Events {
-			if err := emitter.emitEncoded(ctx, encoded); err != nil {
-				return err
-			}
-			cursor++
-		}
-		if snapshot.Finished {
-			return nil
-		}
-		timer := time.NewTimer(250 * time.Millisecond)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return ctx.Err()
-		case <-timer.C:
-		}
-		loaded, err := r.store.LoadActiveRun(ctx, key, snapshot.RunID, cursor)
-		if err != nil {
-			return err
-		}
-		snapshot = loaded
-	}
-}
-
 func (r *SessionAgentRunner) stopHandler(agent copilotKitAgent) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
 		threadID := strings.TrimSpace(request.PathValue("threadId"))
@@ -199,39 +130,26 @@ func (r *SessionAgentRunner) stopHandler(agent copilotKitAgent) http.Handler {
 			writeJSONErrorMessage(w, http.StatusBadRequest, "Invalid request", "threadId is required")
 			return
 		}
-		identity, ok := auth.FromContext(request.Context())
-		if !ok {
-			identity = auth.Identity{UserID: "anonymous", Public: true}
-		}
-		stopped, stopErr := r.active.requestStop(request.Context(), runKey{
+		identity := requestIdentity(request.Context())
+		stopped := r.active.stop(runKey{
 			AppName:    agent.entry.AppName,
 			AgentRoute: agent.entry.Route,
 			UserID:     effectiveUserID(identity, threadID),
 			ThreadID:   threadID,
 		})
-		if stopErr != nil {
-			log.Printf("CopilotKit stop: database request failed for agent=%s thread=%s: %v", agent.id, threadID, stopErr)
-			writeJSONError(w, http.StatusInternalServerError, "state_unavailable")
-			return
-		}
-
 		if !stopped {
-			if err := common.WriteJSON(w, http.StatusOK, map[string]any{
+			common.WriteJSONAndLogError(w, http.StatusOK, map[string]any{
 				"stopped": false,
 				"message": fmt.Sprintf("No active run for thread '%s'.", threadID),
-			}); err != nil {
-				log.Printf("write JSON response: %v", err)
-			}
+			})
 			return
 		}
-		if err := common.WriteJSON(w, http.StatusOK, map[string]any{
+		common.WriteJSONAndLogError(w, http.StatusOK, map[string]any{
 			"stopped": true,
 			"interrupt": map[string]string{
 				"type": "RUN_ERROR", "message": "Run stopped by user", "code": "STOPPED",
 			},
-		}); err != nil {
-			log.Printf("write JSON response: %v", err)
-		}
+		})
 	})
 }
 

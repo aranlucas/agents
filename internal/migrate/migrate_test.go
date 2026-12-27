@@ -21,7 +21,7 @@ func (f *fakeMigrator) Migrate(context.Context) error {
 	return f.migrateErr
 }
 
-func (f *fakeMigrator) SchemaHealth(context.Context) error {
+func (f *fakeMigrator) Health(context.Context) error {
 	f.health++
 	return f.healthErr
 }

@@ -18,6 +18,8 @@ make dev
 
 Portless serves the gateway at `https://agents.localhost`; its first run may ask for `sudo`. Startup migrates `.data/agents.db` (override with `DATABASE_PATH`).
 
+Use `make dev` for local development with Railway variables in your shell. It clears the Railway deployment markers for that process. The deployed binary requires `APP_ENV=production` on Railway, including in a staging environment.
+
 `make dev` checks the variables in [.env.schema](.env.schema) with [Varlock](https://varlock.dev) and gets the keys from Infisical with Varlock's plugin, using a login in the macOS Keychain (set up in the homelab repo). Without that login, run `NO_INFISICAL=true make dev` and put the keys in your environment or an ignored `.env.local`.
 
 - Required: `APP_ENV`, `GROQ_API_KEY`, `ZEROROUTER_API_KEY`; in production also `AUTH_AUDIENCE` and `ALLOWED_ORIGINS`.

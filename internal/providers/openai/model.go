@@ -39,27 +39,12 @@ type Limiter interface {
 }
 
 // ProviderError contains safe classification without credentials or prompts.
-type ProviderErrorKind = providererrors.Kind
-
-const (
-	ProviderErrorRateLimit      = providererrors.RateLimit
-	ProviderErrorRequestSchema  = providererrors.RequestSchema
-	ProviderErrorResponseSchema = providererrors.ResponseSchema
-	ProviderErrorEmptyResponse  = providererrors.EmptyResponse
-	ProviderErrorHTTP           = providererrors.HTTP
-	ProviderErrorNotFound       = providererrors.NotFound
-	ProviderErrorAuthentication = providererrors.Authentication
-	ProviderErrorNetwork        = providererrors.Network
-	ProviderErrorConfiguration  = providererrors.Configuration
-	ProviderErrorCircuitOpen    = providererrors.CircuitOpen
-)
-
 type ProviderError struct {
 	Provider  string
 	Model     string
 	Status    int
 	Retryable bool
-	Kind      ProviderErrorKind
+	Kind      providererrors.Kind
 	cause     error
 }
 
@@ -81,16 +66,16 @@ func (e *ProviderError) ProviderFailure() providererrors.Metadata {
 func providerErrorSummary(a providererrors.Metadata) string {
 	model := strings.TrimSpace(a.Model)
 	switch a.Kind {
-	case ProviderErrorRateLimit:
+	case providererrors.RateLimit:
 		if a.Status != 0 {
 			return fmt.Sprintf("provider %s rate limited model %s (HTTP %d)", a.Provider, model, a.Status)
 		}
 		return fmt.Sprintf("provider %s rate limit reached for model %s", a.Provider, model)
-	case ProviderErrorNotFound:
+	case providererrors.NotFound:
 		return fmt.Sprintf("provider %s could not find model %s (HTTP %d)", a.Provider, model, a.Status)
-	case ProviderErrorAuthentication:
+	case providererrors.Authentication:
 		return fmt.Sprintf("provider %s authentication failed for model %s (HTTP %d)", a.Provider, model, a.Status)
-	case ProviderErrorHTTP:
+	case providererrors.HTTP:
 		return fmt.Sprintf("provider %s returned HTTP %d for model %s", a.Provider, a.Status, model)
 	default:
 		return fmt.Sprintf("provider %s failed for model %s (%s)", a.Provider, model, a.Kind)
@@ -155,13 +140,6 @@ func newModel(providers []config.Provider, httpClient *http.Client, limiter Limi
 			api = openaimodel.APIChatCompletions
 		}
 		options := []option.RequestOption{option.WithMaxRetries(0)}
-		if p.ReasoningEffort != "" {
-			field := "reasoning.effort"
-			if api == openaimodel.APIChatCompletions {
-				field = "reasoning_effort"
-			}
-			options = append(options, option.WithJSONSet(field, p.ReasoningEffort))
-		}
 		llm, err := openaimodel.NewModel(context.Background(), p.Model, &openaimodel.ClientConfig{
 			API:        api,
 			APIKey:     p.APIKey,
@@ -175,9 +153,6 @@ func newModel(providers []config.Provider, httpClient *http.Client, limiter Limi
 }
 
 func (m *Model) Name() string {
-	if len(m.providers) == 0 {
-		return "openai-compatible/unconfigured"
-	}
 	return m.providers[0].config.Name + "/" + m.providers[0].config.Model
 }
 
@@ -185,7 +160,7 @@ func (m *Model) Name() string {
 // building the request, before a provider is chosen, so the request is shaped
 // for the primary whichever provider serves it (as adk's fallbackmodel does).
 func (m *Model) Capabilities() model.Capabilities {
-	if len(m.providers) == 0 || m.providers[0].model == nil {
+	if m.providers[0].model == nil {
 		return model.Capabilities{}
 	}
 	return m.providers[0].model.Capabilities()
@@ -195,10 +170,6 @@ func (m *Model) Capabilities() model.Capabilities {
 // occurs only for retryable failures before any response has been emitted.
 func (m *Model) GenerateContent(ctx context.Context, req *model.LLMRequest, stream bool) iter.Seq2[*model.LLMResponse, error] {
 	return func(yield func(*model.LLMResponse, error) bool) {
-		if len(m.providers) == 0 || m.limiter == nil {
-			yield(nil, errors.New("OpenAI-compatible model is not configured"))
-			return
-		}
 		var last error
 		for _, pc := range m.providers {
 			if err := m.circuitAvailable(pc.config); err != nil {
@@ -224,9 +195,6 @@ func (m *Model) GenerateContent(ctx context.Context, req *model.LLMRequest, stre
 				return
 			}
 		}
-		if last == nil {
-			last = errors.New("no provider is available")
-		}
 		yield(nil, last)
 	}
 }
@@ -236,11 +204,11 @@ func (m *Model) runProvider(ctx context.Context, pc providerClient, req *model.L
 		return false, err
 	}
 	if pc.err != nil || pc.model == nil {
-		return false, &ProviderError{Provider: pc.config.Name, Model: pc.config.Model, Kind: ProviderErrorConfiguration, cause: pc.err}
+		return false, &ProviderError{Provider: pc.config.Name, Model: pc.config.Model, Kind: providererrors.Configuration, cause: pc.err}
 	}
 	if err := m.limiter.Acquire(ctx, pc.config.Name, pc.config.RequestsPerMinute); err != nil {
 		if errors.Is(err, rate.ErrLimitReached) {
-			return false, &ProviderError{Provider: pc.config.Name, Model: pc.config.Model, Retryable: true, Kind: ProviderErrorRateLimit, cause: err}
+			return false, &ProviderError{Provider: pc.config.Name, Model: pc.config.Model, Retryable: true, Kind: providererrors.RateLimit, cause: err}
 		}
 		// The limiter depends on the database. A storage failure must remain a storage
 		// failure and must not retry a possibly committed quota increment.
@@ -255,7 +223,7 @@ func (m *Model) runProvider(ctx context.Context, pc providerClient, req *model.L
 		defer timer.Stop()
 	}
 	timeoutError := func() error {
-		return &ProviderError{Provider: pc.config.Name, Model: pc.config.Model, Retryable: true, Kind: ProviderErrorNetwork, cause: errFirstContentTimeout}
+		return &ProviderError{Provider: pc.config.Name, Model: pc.config.Model, Retryable: true, Kind: providererrors.Network, cause: errFirstContentTimeout}
 	}
 	var pending []*model.LLMResponse
 	emitted := false
@@ -304,7 +272,7 @@ func (m *Model) runProvider(ctx context.Context, pc providerClient, req *model.L
 		return emitted, timeoutError()
 	}
 	if !emitted {
-		return false, &ProviderError{Provider: pc.config.Name, Model: pc.config.Model, Retryable: true, Kind: ProviderErrorEmptyResponse}
+		return false, &ProviderError{Provider: pc.config.Name, Model: pc.config.Model, Retryable: true, Kind: providererrors.EmptyResponse}
 	}
 	return true, nil
 }
@@ -322,21 +290,21 @@ func hasUsableContent(response *model.LLMResponse) bool {
 }
 
 func statusError(provider, modelName string, status int, code string, cause error) *ProviderError {
-	e := &ProviderError{Provider: provider, Model: modelName, Status: status, Kind: ProviderErrorHTTP, cause: cause}
+	e := &ProviderError{Provider: provider, Model: modelName, Status: status, Kind: providererrors.HTTP, cause: cause}
 	switch status {
 	case http.StatusUnauthorized:
-		e.Kind, e.Retryable = ProviderErrorAuthentication, true
+		e.Kind, e.Retryable = providererrors.Authentication, true
 	case http.StatusForbidden:
 		// A 403 can also mean moderation or policy enforcement. Only switch
 		// providers for explicit credential or model access failures.
 		switch code {
 		case "invalid_api_key", "insufficient_permissions", "model_access_denied":
-			e.Kind, e.Retryable = ProviderErrorAuthentication, true
+			e.Kind, e.Retryable = providererrors.Authentication, true
 		}
 	case http.StatusNotFound:
-		e.Kind, e.Retryable = ProviderErrorNotFound, true
+		e.Kind, e.Retryable = providererrors.NotFound, true
 	case http.StatusTooManyRequests:
-		e.Kind, e.Retryable = ProviderErrorRateLimit, true
+		e.Kind, e.Retryable = providererrors.RateLimit, true
 	case http.StatusPaymentRequired, http.StatusRequestTimeout, http.StatusRequestEntityTooLarge, 498: // Groq capacity
 		e.Retryable = true
 	default:
@@ -359,27 +327,27 @@ func providerError(provider, modelName string, err error) error {
 		if json.Unmarshal(streamErr.Event.Data, &event) == nil && event.Error.Code >= 400 && event.Error.Code < 600 {
 			return statusError(provider, modelName, event.Error.Code, "", err)
 		}
-		return &ProviderError{Provider: provider, Model: modelName, Kind: ProviderErrorResponseSchema, cause: err}
+		return &ProviderError{Provider: provider, Model: modelName, Kind: providererrors.ResponseSchema, cause: err}
 	}
 	if _, ok := errors.AsType[net.Error](err); ok || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
-		return &ProviderError{Provider: provider, Model: modelName, Retryable: true, Kind: ProviderErrorNetwork, cause: err}
+		return &ProviderError{Provider: provider, Model: modelName, Retryable: true, Kind: providererrors.Network, cause: err}
 	}
 	switch {
 	case errors.Is(err, openaimodel.ErrEmptyResponse),
 		errors.Is(err, openaimodel.ErrNoChoices):
-		return &ProviderError{Provider: provider, Model: modelName, Retryable: true, Kind: ProviderErrorEmptyResponse, cause: err}
+		return &ProviderError{Provider: provider, Model: modelName, Retryable: true, Kind: providererrors.EmptyResponse, cause: err}
 	// ADK can discard the content_filter finish reason for empty completions.
 	case errors.Is(err, openaimodel.ErrNoOutputItems), errors.Is(err, openaimodel.ErrNoTextOrToolContent):
-		return &ProviderError{Provider: provider, Model: modelName, Kind: ProviderErrorEmptyResponse, cause: err}
+		return &ProviderError{Provider: provider, Model: modelName, Kind: providererrors.EmptyResponse, cause: err}
 	case errors.Is(err, openaimodel.ErrUnsupportedMessageContentType),
 		errors.Is(err, openaimodel.ErrUnsupportedOutputItemType),
 		errors.Is(err, openaimodel.ErrFunctionCallArgs),
 		errors.Is(err, openaimodel.ErrResponseFailed),
 		strings.Contains(err.Error(), "parse streamed function args"),
 		strings.Contains(err.Error(), "openai stream error"):
-		return &ProviderError{Provider: provider, Model: modelName, Kind: ProviderErrorResponseSchema, cause: err}
+		return &ProviderError{Provider: provider, Model: modelName, Kind: providererrors.ResponseSchema, cause: err}
 	default:
-		return &ProviderError{Provider: provider, Model: modelName, Kind: ProviderErrorRequestSchema, cause: err}
+		return &ProviderError{Provider: provider, Model: modelName, Kind: providererrors.RequestSchema, cause: err}
 	}
 }
 
@@ -423,18 +391,17 @@ func sanitizeRequest(req *model.LLMRequest, modelName string) *model.LLMRequest 
 
 func validateProvider(provider config.Provider) error {
 	if provider.API != "" && provider.API != config.ResponsesAPI && provider.API != config.ChatCompletionsAPI {
-		return &ProviderError{Provider: provider.Name, Model: provider.Model, Kind: ProviderErrorConfiguration}
+		return &ProviderError{Provider: provider.Name, Model: provider.Model, Kind: providererrors.Configuration}
 	}
 	parsed, err := url.Parse(provider.BaseURL)
 	if err != nil || parsed.Host == "" {
-		return &ProviderError{Provider: provider.Name, Model: provider.Model, Kind: ProviderErrorConfiguration}
+		return &ProviderError{Provider: provider.Name, Model: provider.Model, Kind: providererrors.Configuration}
 	}
-	loopback := parsed.Hostname() == "127.0.0.1" || parsed.Hostname() == "localhost" || parsed.Hostname() == "::1"
-	if parsed.Scheme != "https" && (parsed.Scheme != "http" || !loopback) {
-		return &ProviderError{Provider: provider.Name, Model: provider.Model, Kind: ProviderErrorConfiguration}
+	if parsed.Scheme != "https" && (parsed.Scheme != "http" || !common.IsLocalHost(parsed.Hostname())) {
+		return &ProviderError{Provider: provider.Name, Model: provider.Model, Kind: providererrors.Configuration}
 	}
 	if provider.Name == "" || provider.APIKey == "" || provider.RequestsPerMinute <= 0 {
-		return &ProviderError{Provider: provider.Name, Model: provider.Model, Kind: ProviderErrorConfiguration}
+		return &ProviderError{Provider: provider.Name, Model: provider.Model, Kind: providererrors.Configuration}
 	}
 	return nil
 }
@@ -449,7 +416,7 @@ func (m *Model) circuitAvailable(provider config.Provider) error {
 	defer m.mu.Unlock()
 	state := m.circuits[provider.Name]
 	if m.now().Before(state.openUntil) {
-		return &ProviderError{Provider: provider.Name, Model: provider.Model, Retryable: true, Kind: ProviderErrorCircuitOpen}
+		return &ProviderError{Provider: provider.Name, Model: provider.Model, Retryable: true, Kind: providererrors.CircuitOpen}
 	}
 	return nil
 }

@@ -12,7 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
-	"time"
 
 	"github.com/aranlucas/agents/internal/agentruntime"
 	"github.com/aranlucas/agents/internal/auth"
@@ -179,10 +178,7 @@ func (h *ADKHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		clientToolsJSON = string(encoded)
 	}
 
-	identity, ok := auth.FromContext(r.Context())
-	if !ok {
-		identity = auth.Identity{UserID: "anonymous", Public: true}
-	}
+	identity := requestIdentity(r.Context())
 	userID := effectiveUserID(identity, input.ThreadID)
 
 	// A stateful active run, not the browser's SSE connection, owns execution.
@@ -201,36 +197,19 @@ func (h *ADKHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var active *activeRunLease
 	if h.active != nil {
 		key := runKey{AppName: entry.AppName, AgentRoute: entry.Route, UserID: userID, ThreadID: input.ThreadID}
-		active, err = h.active.startDurable(ctx, key, input.RunID, time.Now().Add(entry.Timeout+activeRunLeaseGrace), cancel)
+		active, err = h.active.start(key, cancel)
 		if err != nil {
 			log.Printf("run: active lease failed: agent=%s thread=%s run=%s err=%v", entry.AppName, input.ThreadID, input.RunID, err)
-			if errors.Is(err, ErrActiveRunExists) {
-				writeJSONErrorMessage(w, http.StatusInternalServerError, "Failed to run agent", "Thread already running")
-				return
-			}
-			captureSessionError(ctx, err, entry, input, "active_run.begin")
-			writeJSONError(w, http.StatusInternalServerError, "session_unavailable")
+			writeJSONErrorMessage(w, http.StatusInternalServerError, "Failed to run agent", "Thread already running")
 			return
 		}
-		defer func() {
-			if finishErr := active.finish(context.WithoutCancel(ctx)); finishErr != nil {
-				log.Printf("run: active lease cleanup failed: agent=%s thread=%s run=%s err=%v", entry.AppName, input.ThreadID, input.RunID, finishErr)
-				captureSessionError(context.WithoutCancel(ctx), finishErr, entry, input, "active_run.finish")
-			}
-		}()
-		if h.active.store != nil {
-			go monitorDurableStop(ctx, h.active.store, active.run.key, input.RunID, cancel)
-		}
+		defer active.finish()
 	}
 
 	var sess session.Session
 	if h.stateless {
-		state := entry.StateDefaults()
-		if state == nil {
-			state = make(map[string]any)
-		}
 		created, createErr := h.sessions.Create(ctx, &session.CreateRequest{
-			AppName: entry.AppName, UserID: userID, SessionID: input.ThreadID, State: state,
+			AppName: entry.AppName, UserID: userID, SessionID: input.ThreadID, State: entry.StateDefaults(),
 		})
 		if createErr != nil {
 			err = createErr
@@ -252,8 +231,7 @@ func (h *ADKHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	_, ok = w.(http.Flusher)
-	if !ok {
+	if _, ok := w.(http.Flusher); !ok {
 		log.Printf("run: response writer does not support flushing")
 		writeJSONError(w, http.StatusInternalServerError, "streaming_unsupported")
 		return
@@ -303,14 +281,10 @@ func (h *ADKHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		execution.converter = newStreamConverter(ctx, h.ids, snapshot, h.pending, scope, clientToolNames, h.smoothing, entry.Agent.Name())
 	}
 
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
-	w.Header().Set("X-Accel-Buffering", "no")
+	writeSSEHeaders(w)
 	w.WriteHeader(http.StatusOK)
 
 	emitter := newReplayAwareEmitter(w, active)
-	transportFailureLogged := false
 	transportFailed := false
 	emit := func(writeCtx context.Context, event events.Event) error {
 		err := emitter.Emit(writeCtx, event)
@@ -319,9 +293,8 @@ func (h *ADKHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if h.stateless {
 				cancel()
 			}
-			if !transportFailureLogged && !isClientDisconnect(err) {
+			if !isClientDisconnect(err) {
 				log.Printf("run: original SSE response detached after transport failure: agent=%s thread=%s run=%s err=%v", entry.AppName, input.ThreadID, input.RunID, err)
-				transportFailureLogged = true
 			}
 			return nil
 		}
@@ -367,29 +340,6 @@ func (h *ADKHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		emitFailure(runErr, nil)
-	}
-}
-
-func monitorDurableStop(ctx context.Context, store ActiveRunStore, key ActiveRunKey, runID string, cancel context.CancelFunc) {
-	ticker := time.NewTicker(500 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
-		snapshot, err := store.LoadActiveRun(ctx, key, runID, -1)
-		if err != nil {
-			if errors.Is(err, ErrActiveRunNotFound) {
-				return
-			}
-			continue
-		}
-		if snapshot.StopRequested {
-			cancel()
-			return
-		}
 	}
 }
 
@@ -518,6 +468,15 @@ func firstUserMessage(input *types.RunAgentInput) string {
 	return ""
 }
 
+// requestIdentity returns the identity the auth middleware installed, or the
+// anonymous public identity for a request that did not pass through it.
+func requestIdentity(ctx context.Context) auth.Identity {
+	if identity, ok := auth.FromContext(ctx); ok {
+		return identity
+	}
+	return auth.Identity{UserID: "anonymous", Public: true}
+}
+
 // effectiveUserID returns the session-key user ID. The verified identity's
 // user ID is used when present; a public (e.g. /resume) request never trusts
 // a client-supplied identity and instead derives a stable per-thread
@@ -537,13 +496,9 @@ func routeAgent(path string) string {
 }
 
 func writeJSONError(w http.ResponseWriter, status int, code string) {
-	if err := common.WriteJSON(w, status, map[string]string{"error": code}); err != nil {
-		log.Printf("write JSON response: %v", err)
-	}
+	common.WriteJSONAndLogError(w, status, map[string]string{"error": code})
 }
 
 func writeJSONErrorMessage(w http.ResponseWriter, status int, code, message string) {
-	if err := common.WriteJSON(w, status, map[string]string{"error": code, "message": message}); err != nil {
-		log.Printf("write JSON response: %v", err)
-	}
+	common.WriteJSONAndLogError(w, status, map[string]string{"error": code, "message": message})
 }

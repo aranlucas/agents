@@ -1,9 +1,13 @@
 package common
 
 import (
+	"bytes"
 	"errors"
+	"log"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strings"
 	"testing"
 )
 
@@ -29,6 +33,22 @@ func TestWriteJSONSetsMetadataAndReturnsWriterErrors(t *testing.T) {
 	failing := &failingResponseWriter{header: http.Header{}}
 	if err := WriteJSON(failing, http.StatusOK, map[string]bool{"ok": true}); err == nil {
 		t.Fatal("WriteJSON succeeded with a failing response writer")
+	}
+}
+
+func TestWriteJSONAndLogErrorLogsOneLineOnlyWhenDeliveryFails(t *testing.T) {
+	var logged bytes.Buffer
+	log.SetOutput(&logged)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+
+	recorder := httptest.NewRecorder()
+	WriteJSONAndLogError(recorder, http.StatusOK, map[string]bool{"ok": true})
+	if recorder.Body.String() != `{"ok":true}` || logged.Len() != 0 {
+		t.Fatalf("healthy write body=%q log=%q", recorder.Body.String(), logged.String())
+	}
+	WriteJSONAndLogError(&failingResponseWriter{header: http.Header{}}, http.StatusOK, map[string]bool{"ok": true})
+	if got := strings.Count(logged.String(), "write JSON response: "); got != 1 {
+		t.Fatalf("failed write logged %d matching lines: %q", got, logged.String())
 	}
 }
 
@@ -63,5 +83,26 @@ func TestBoundedRedirectsKeepsCredentialsOnlyWithinExactOrigin(t *testing.T) {
 				t.Fatalf("credential headers retained = authorization:%t subscription:%t, want %t", hasAuthorization, hasSubscription, test.wantSecret)
 			}
 		})
+	}
+}
+
+func TestLocalHostHelpersDistinguishWhatEachCallerAllows(t *testing.T) {
+	for host, want := range map[string]struct{ local, loopback bool }{
+		"localhost":         {true, true},
+		"127.0.0.1":         {true, true},
+		"::1":               {true, true},
+		"127.0.0.2":         {false, true},
+		"::ffff:127.0.0.1":  {false, true},
+		"example.com":       {false, false},
+		"10.0.0.1":          {false, false},
+		"localhost.example": {false, false},
+		"":                  {false, false},
+	} {
+		if got := IsLocalHost(host); got != want.local {
+			t.Errorf("IsLocalHost(%q) = %v, want %v", host, got, want.local)
+		}
+		if got := IsLoopbackHost(host); got != want.loopback {
+			t.Errorf("IsLoopbackHost(%q) = %v, want %v", host, got, want.loopback)
+		}
 	}
 }

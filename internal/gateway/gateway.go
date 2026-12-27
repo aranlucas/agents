@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -93,8 +92,8 @@ type Dependencies struct {
 
 // New composes the gateway's HTTP surface: per-agent AG-UI run, state, and
 // capability routes registered from every agentruntime.Entry in
-// deps.Registry, a root /health, shared-auth access tokens (bypassed only for
-// entries marked Public), and the configured browser-origin policy. It mounts the
+// deps.Registry, a root /health, shared-auth access tokens (required on every
+// agent route), and the configured browser-origin policy. It mounts the
 // one prebuilt AG-UI handler per entry and a shared state handler. Binding
 // the agent at construction validates and reuses its ADK runner across runs.
 func New(cfg config.Config, deps Dependencies) (http.Handler, error) {
@@ -110,31 +109,26 @@ func New(cfg config.Config, deps Dependencies) (http.Handler, error) {
 	stateHandler := agui.StateHandler(deps.Registry, deps.Sessions)
 
 	mux := http.NewServeMux()
+	// Only runtime metadata is readable without a token. Every agent run,
+	// state and thread route requires an identity.
 	publicRoutes := map[string]bool{
-		"/health": true, "/live": true, "/ready": true,
+		"/health": true, "/live": true, "/ready": true, "/info": true,
 	}
 
-	stream := cfg.Stream
-	if stream == (config.StreamSmoothing{}) {
-		stream = config.DefaultStreamSmoothing()
-	}
+	// The SQLite volume has one replica, so in-flight replay stays in memory
+	// and a dead process cannot leave a lock that blocks the next deployment.
 	runtime, err := agui.NewCopilotKitRuntime(
 		deps.Registry,
 		deps.Sessions,
-		// The SQLite volume has one replica. Keep in-flight replay local so a
-		// dead process cannot leave a lease blocking the next deployment.
-		nil,
-		func(route string) string { return route },
 		agui.WithPendingTools(deps.Pending),
 		agui.WithContextCompaction(deps.Compaction),
 		agui.WithArtifacts(deps.Artifacts),
-		agui.WithStreamSmoothing(stream),
+		agui.WithStreamSmoothing(cfg.Stream),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("build CopilotKit runtime: %w", err)
 	}
 	runtime.Register(mux)
-	maps.Copy(publicRoutes, runtime.PublicRoutes())
 
 	for _, entry := range deps.Registry.Entries() {
 		base := "/" + entry.Route
@@ -148,13 +142,9 @@ func New(cfg config.Config, deps Dependencies) (http.Handler, error) {
 		mux.HandleFunc("GET "+base+"/health", agentHealthHandler(entry))
 
 		// Capabilities and health are metadata, not user data: safe to
-		// read without identity for every agent, public or not.
+		// read without identity for every agent.
 		publicRoutes[base+"/agui/capabilities"] = true
 		publicRoutes[base+"/health"] = true
-		if entry.Public {
-			publicRoutes[base+"/agui"] = true
-			publicRoutes[base+"/agents/state"] = true
-		}
 	}
 
 	mux.HandleFunc("GET /session", func(w http.ResponseWriter, r *http.Request) {
@@ -172,10 +162,6 @@ func New(cfg config.Config, deps Dependencies) (http.Handler, error) {
 	mux.HandleFunc("GET /ready", rootHealthHandler(deps))
 	// Keep /health as a readiness alias for existing monitors and clients.
 	mux.HandleFunc("GET /health", rootHealthHandler(deps))
-	var verifiers []auth.TokenVerifier
-	if deps.Verifier != nil {
-		verifiers = append(verifiers, deps.Verifier)
-	}
 	// auth.RequireIdentity fails closed: any path absent from publicRoutes
 	// gets a 401, including paths no agent ever registered. That is the
 	// right default for a genuinely mounted-but-protected route, but it
@@ -185,7 +171,7 @@ func New(cfg config.Config, deps Dependencies) (http.Handler, error) {
 	// before mux ever sees the request. Route unmatched paths straight to
 	// mux (its normal 404) and only push matched paths through the auth
 	// gate.
-	protected := auth.RequireIdentity(publicRoutes, withKrogerToken(deps.KrogerTokens, mux), verifiers...)
+	protected := auth.RequireIdentity(publicRoutes, withKrogerToken(deps.KrogerTokens, mux), deps.Verifier)
 	routed := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, pattern := mux.Handler(r); pattern == "" {
 			mux.ServeHTTP(w, r)
@@ -267,20 +253,16 @@ type livenessResponse struct {
 }
 
 func writeGatewayJSONError(w http.ResponseWriter, status int, code string) {
-	if err := common.WriteJSON(w, status, map[string]string{"error": code}); err != nil {
-		log.Printf("write JSON response: %v", err)
-	}
+	common.WriteJSONAndLogError(w, status, map[string]string{"error": code})
 }
 
 // capabilitiesHandler advertises only the AG-UI features the Go runtime's
 // agui.Handler actually implements (see internal/agui/handler.go and
 // converter.go): SSE streaming, STATE_SNAPSHOT/STATE_DELTA, and reasoning
-// message events. tools.supported is false because no agent built via this
-// vertical slice attaches static or request-scoped client tools yet.
+// message events. Client tools are supported through agui.AGUIToolset, so
+// tools.supported and clientProvided are both true.
 func capabilitiesHandler(w http.ResponseWriter, _ *http.Request) {
-	if err := common.WriteJSON(w, http.StatusOK, agui.DefaultAgentCapabilities()); err != nil {
-		log.Printf("write JSON response: %v", err)
-	}
+	common.WriteJSONAndLogError(w, http.StatusOK, agui.DefaultAgentCapabilities())
 }
 
 // agentHealthHandler reports one agent's readiness via entry.Health, which
@@ -296,9 +278,7 @@ func agentHealthHandler(entry agentruntime.Entry) http.HandlerFunc {
 				status, code = "degraded", http.StatusServiceUnavailable
 			}
 		}
-		if err := common.WriteJSON(w, code, agentHealthResponse{Status: status, Agent: entry.AppName}); err != nil {
-			log.Printf("write JSON response: %v", err)
-		}
+		common.WriteJSONAndLogError(w, code, agentHealthResponse{Status: status, Agent: entry.AppName})
 	}
 }
 
@@ -307,11 +287,9 @@ func agentHealthHandler(entry agentruntime.Entry) http.HandlerFunc {
 // dead to operators or image smokes.
 func livenessHandler(deps Dependencies) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
-		if err := common.WriteJSON(w, http.StatusOK, livenessResponse{
+		common.WriteJSONAndLogError(w, http.StatusOK, livenessResponse{
 			Status: "ok", Service: "agents-gateway", Time: deps.Now().UTC().Format(time.RFC3339),
-		}); err != nil {
-			log.Printf("write JSON response: %v", err)
-		}
+		})
 	}
 }
 
@@ -322,21 +300,18 @@ func rootHealthHandler(deps Dependencies) http.HandlerFunc {
 		ctx, cancel := context.WithTimeout(r.Context(), healthCheckTimeout)
 		defer cancel()
 
-		checks := common.ReadyChecks(ctx, map[string]common.HealthChecker{"database": deps.Database})
+		database := common.HealthStatus(ctx, deps.Database)
+		checks := map[string]string{"database": database}
 
 		status, code := "ok", http.StatusOK
-		for _, value := range checks {
-			if value != "ok" {
-				status, code = "degraded", http.StatusServiceUnavailable
-			}
+		if database != "ok" {
+			status, code = "degraded", http.StatusServiceUnavailable
 		}
 
-		if err := common.WriteJSON(w, code, rootHealthResponse{
+		common.WriteJSONAndLogError(w, code, rootHealthResponse{
 			Status: status, Service: "agents-gateway",
 			Time: deps.Now().UTC().Format(time.RFC3339), Checks: checks,
-		}); err != nil {
-			log.Printf("write JSON response: %v", err)
-		}
+		})
 	}
 }
 
@@ -351,12 +326,6 @@ func Run(ctx context.Context) error {
 	if err := godotenv.Load(".env"); err != nil && !errors.Is(err, os.ErrNotExist) {
 		log.Printf("load .env: %v", err)
 	}
-	if strings.EqualFold(strings.TrimSpace(os.Getenv("APP_ENV")), "development") {
-		for _, key := range []string{"RAILWAY_ENVIRONMENT_ID", "RAILWAY_ENVIRONMENT_NAME", "RAILWAY_PROJECT_ID", "RAILWAY_SERVICE_ID"} {
-			_ = os.Unsetenv(key)
-		}
-	}
-
 	cfg, err := config.Load(os.Getenv)
 	if err != nil {
 		return fmt.Errorf("load configuration: %w", err)

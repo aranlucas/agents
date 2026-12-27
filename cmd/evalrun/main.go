@@ -1,10 +1,7 @@
-// Command evalrun is a Go-native replacement for the deleted Python
-// run_inference.py / run_grade.py scripts: it builds each restored agent
-// in-process with whatever inference providers are available locally,
-// runs it over internal/agents/<name>/eval/datasets/<name>.json, and grades the
-// resulting trace with local structural checks — no GCP project or ADC
-// required. See AGENTS.md; this keeps the eval loop framework-agnostic
-// and Go-only, matching the rest of the repo.
+// Command evalrun builds each agent in-process with the inference providers
+// available locally, runs it over internal/agents/<name>/eval/datasets/<name>.json,
+// and grades the trace with hand-written local checks instead of an LLM judge.
+// It needs no GCP project or ADC.
 package main
 
 import (
@@ -70,7 +67,7 @@ func main() {
 			os.Exit(1)
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-		report, err := runRecall(ctx, loadEvalProviders(), recallProvider, recallStrategy)
+		report, err := runRecall(ctx, config.LoadProviders(os.Getenv), recallProvider, recallStrategy)
 		cancel()
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "recall evaluation: %v\n", err)
@@ -92,7 +89,7 @@ func main() {
 		names = strings.Split(agentsFlag, ",")
 	}
 
-	providers := loadEvalProviders()
+	providers := config.LoadProviders(os.Getenv)
 	ctx := context.Background()
 
 	var reports []AgentReport
@@ -141,7 +138,7 @@ func runAgentEval(ctx context.Context, name, caseID string, providers map[string
 		}
 	}()
 
-	datasetPath := filepath.Join("internal", "agents", name, "eval", "datasets", datasetFileName(name))
+	datasetPath := filepath.Join("internal", "agents", name, "eval", "datasets", name+".json")
 	ds, err := loadDataset(datasetPath)
 	if err != nil {
 		report.BuildError = err.Error()
@@ -154,7 +151,7 @@ func runAgentEval(ctx context.Context, name, caseID string, providers map[string
 			continue
 		}
 		matched = true
-		trace := runCase(ctx, built.Agent.Name(), built.Agent, built.StateDefaults, ec.EvalCaseID, ec.Prompt.Text())
+		trace := runCase(ctx, built.Agent.Name(), built.Agent, built.Sessions, built.StateDefaults, ec.EvalCaseID, ec.Prompt.Text())
 		caseReport := CaseReport{EvalCaseID: ec.EvalCaseID, Prompt: ec.Prompt.Text(), RunError: trace.RunError, Trace: trace}
 		for _, group := range ec.RubricGroups {
 			for _, rubric := range group.Rubrics {
@@ -172,11 +169,6 @@ func runAgentEval(ctx context.Context, name, caseID string, providers map[string
 		report.BuildError = fmt.Sprintf("eval case %q was not found for agent %q", caseID, name)
 	}
 	return report
-}
-
-// datasetFileName maps an agent name to its dataset file.
-func datasetFileName(name string) string {
-	return name + ".json"
 }
 
 func writeReports(reports []AgentReport) error {

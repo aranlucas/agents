@@ -56,25 +56,15 @@ func SetTripMeta(ctx agent.Context, input SetTripMetaArgs) (Result, error) {
 	if err != nil || !result.OK {
 		return result, err
 	}
-	if err := ctx.State().Set("destination", state.Destination); err != nil {
-		return Result{}, err
-	}
-	if err := ctx.State().Set("start_date", state.StartDate); err != nil {
-		return Result{}, err
-	}
-	if err := ctx.State().Set("end_date", state.EndDate); err != nil {
-		return Result{}, err
-	}
-	if err := ctx.State().Set("travelers", state.Travelers); err != nil {
-		return Result{}, err
-	}
-	if err := ctx.State().Set("budget_usd", state.BudgetUSD); err != nil {
-		return Result{}, err
-	}
-	if err := ctx.State().Set("headline", state.Headline); err != nil {
-		return Result{}, err
-	}
-	if err := ctx.State().Set("status", state.Status); err != nil {
+	if err := agentruntime.SetState(ctx.State(), map[string]any{
+		"destination": state.Destination,
+		"start_date":  state.StartDate,
+		"end_date":    state.EndDate,
+		"travelers":   state.Travelers,
+		"budget_usd":  state.BudgetUSD,
+		"headline":    state.Headline,
+		"status":      state.Status,
+	}); err != nil {
 		return Result{}, err
 	}
 	return result, nil
@@ -111,13 +101,11 @@ func WriteItinerary(ctx agent.Context, input WriteItineraryArgs) (Result, error)
 	if err != nil || !result.OK {
 		return result, err
 	}
-	if err := ctx.State().Set("itinerary", state.Itinerary); err != nil {
-		return Result{}, err
-	}
-	if err := ctx.State().Set("summary", state.Summary); err != nil {
-		return Result{}, err
-	}
-	if err := ctx.State().Set("status", state.Status); err != nil {
+	if err := agentruntime.SetState(ctx.State(), map[string]any{
+		"itinerary": state.Itinerary,
+		"summary":   state.Summary,
+		"status":    state.Status,
+	}); err != nil {
 		return Result{}, err
 	}
 	if input.Flights != "" {
@@ -148,10 +136,10 @@ func AddDay(ctx agent.Context, input AddDayArgs) (Result, error) {
 	if err != nil || !result.OK {
 		return result, err
 	}
-	if err := ctx.State().Set("itinerary", state.Itinerary); err != nil {
-		return Result{}, err
-	}
-	if err := ctx.State().Set("status", state.Status); err != nil {
+	if err := agentruntime.SetState(ctx.State(), map[string]any{
+		"itinerary": state.Itinerary,
+		"status":    state.Status,
+	}); err != nil {
 		return Result{}, err
 	}
 	return result, nil
@@ -187,10 +175,10 @@ func MarkReadyToBook(ctx agent.Context, input ReadyArgs) (Result, error) {
 	if err != nil || !result.OK {
 		return result, err
 	}
-	if err := ctx.State().Set("status", state.Status); err != nil {
-		return Result{}, err
-	}
-	if err := ctx.State().Set("review_summary", state.ReviewSummary); err != nil {
+	if err := agentruntime.SetState(ctx.State(), map[string]any{
+		"status":         state.Status,
+		"review_summary": state.ReviewSummary,
+	}); err != nil {
 		return Result{}, err
 	}
 	return result, nil

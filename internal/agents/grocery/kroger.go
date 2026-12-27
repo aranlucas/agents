@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"slices"
@@ -30,9 +29,6 @@ type Kroger struct {
 }
 
 func NewKroger(client *http.Client, endpoint string) *Kroger {
-	if client == nil {
-		client = &http.Client{Timeout: 30 * time.Second}
-	}
 	return &Kroger{client: client, endpoint: KrogerEndpoint(endpoint)}
 }
 
@@ -65,9 +61,6 @@ func krogerToken(state session.ReadonlyState) string {
 }
 
 func (k *Kroger) Tools(ctx agent.ReadonlyContext) ([]tool.Tool, error) {
-	if k == nil || ctx == nil {
-		return nil, nil
-	}
 	token := krogerToken(ctx.ReadonlyState())
 	if token == "" {
 		return nil, nil
@@ -101,16 +94,13 @@ func (k *Kroger) Tools(ctx agent.ReadonlyContext) ([]tool.Tool, error) {
 	}
 	deadline, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	tools, err := inner.Tools(krogerReadonlyContext{ReadonlyContext: ctx, Context: deadline})
+	tools, err := inner.Tools(mcpruntime.DeadlineContext{ReadonlyContext: ctx, Context: deadline})
 	if err != nil {
 		return nil, err
 	}
 	readOnly := agentruntime.IsStateless(ctx)
 	offered := make([]tool.Tool, 0, len(tools))
 	for _, candidate := range tools {
-		if candidate == nil {
-			continue
-		}
 		if writes, known := krogerTools[candidate.Name()]; known && (!writes || !readOnly) {
 			offered = append(offered, candidate)
 		}
@@ -158,6 +148,14 @@ var krogerTools = map[string]bool{
 	"add_shopping_list_to_cart": true,
 }
 
+// KrogerToolChangesData reports whether the named Kroger tool changes
+// something, and whether the agent may use it at all. The local eval grader
+// reads it so its read-only checks follow the allowlist above.
+func KrogerToolChangesData(name string) (changes, known bool) {
+	changes, known = krogerTools[name]
+	return changes, known
+}
+
 type bearerTransport struct {
 	base   http.RoundTripper
 	token  string
@@ -166,7 +164,6 @@ type bearerTransport struct {
 
 func (t *bearerTransport) RoundTrip(request *http.Request) (*http.Response, error) {
 	clone := request.Clone(request.Context())
-	clone.Header = request.Header.Clone()
 	if common.SameOrigin(t.origin, clone.URL) {
 		clone.Header.Set("Authorization", "Bearer "+t.token)
 	} else {
@@ -188,20 +185,9 @@ type boundedBody struct {
 	io.Closer
 }
 
-type krogerReadonlyContext struct {
-	agent.ReadonlyContext
-	context.Context
-}
-
-func (c krogerReadonlyContext) Deadline() (time.Time, bool) { return c.Context.Deadline() }
-func (c krogerReadonlyContext) Done() <-chan struct{}       { return c.Context.Done() }
-func (c krogerReadonlyContext) Err() error                  { return c.Context.Err() }
-func (c krogerReadonlyContext) Value(key any) any           { return c.Context.Value(key) }
-
 func secureKrogerEndpoint(parsed *url.URL) bool {
 	if parsed.Scheme == "https" {
 		return true
 	}
-	ip := net.ParseIP(parsed.Hostname())
-	return parsed.Scheme == "http" && (parsed.Hostname() == "localhost" || ip != nil && ip.IsLoopback())
+	return parsed.Scheme == "http" && common.IsLoopbackHost(parsed.Hostname())
 }

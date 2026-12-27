@@ -13,7 +13,6 @@ type Status string
 
 const (
 	StatusIdle     Status = "idle"
-	StatusSyncing  Status = "syncing"
 	StatusPlanning Status = "planning"
 	StatusReady    Status = "ready"
 )

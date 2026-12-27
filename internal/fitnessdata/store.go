@@ -15,8 +15,10 @@ import (
 
 const (
 	SourceHealthConnect = "health_connect"
-	DefaultListLimit    = 100
-	MaxListLimit        = 500
+	// SourceUserReported marks workouts the person described in conversation.
+	SourceUserReported = "user_reported"
+	DefaultListLimit   = 100
+	MaxListLimit       = 500
 )
 
 // Activity is the normalized workout contract shared by native sources,
@@ -54,24 +56,23 @@ type syncSourceRow struct {
 	SyncedAt string `json:"synced_at"`
 }
 
-type activityRow struct {
-	SourceActivityID    string   `json:"source_activity_id"`
-	Source              string   `json:"source"`
-	Name                string   `json:"name"`
-	SportType           *string  `json:"sport_type"`
-	StartDate           *string  `json:"start_date"`
-	EndDate             *string  `json:"end_date"`
-	DistanceM           *float64 `json:"distance_m"`
-	MovingTimeS         *int     `json:"moving_time_s"`
-	ElapsedTimeS        *int     `json:"elapsed_time_s"`
-	TotalElevationGainM *float64 `json:"total_elevation_gain_m"`
-	AverageHeartrate    *float64 `json:"average_heartrate"`
-	PerceivedEffort     *int     `json:"perceived_effort"`
-	DataOrigin          *string  `json:"data_origin"`
-}
+// Mode says how a write relates to what the source showed before.
+type Mode int
+
+const (
+	// Accumulate upserts rows and keeps every earlier row of the source visible.
+	// Device syncs send changes, not the whole history, so they use it.
+	Accumulate Mode = iota
+	// Replace makes the write the source's whole current list. Earlier rows stay
+	// stored but are no longer shown. An empty write means "nothing to show".
+	Replace
+	// Extend adds to the source's current list, which must itself be a Replace
+	// list; rows of an earlier Accumulate history are not carried over.
+	Extend
+)
 
 type Repository interface {
-	Sync(context.Context, string, string, []Activity, time.Time) (SyncResult, error)
+	Record(context.Context, string, string, []Activity, time.Time, Mode) (SyncResult, error)
 	Snapshot(context.Context, string, int) (Snapshot, error)
 }
 
@@ -79,7 +80,15 @@ type Store struct{ db storage.StatementRunner }
 
 func NewStore(db *storage.DB) *Store { return &Store{db: db} }
 
-func (s *Store) Sync(ctx context.Context, userID, source string, activities []Activity, now time.Time) (SyncResult, error) {
+// nextRevision is one more than the user's highest revision. It is evaluated
+// inside the write transaction, which SQLite serializes, so concurrent or
+// same-timestamp writes never share a revision.
+const nextRevision = `(SELECT COALESCE(MAX(revision), 0) + 1 FROM fitness_source_state WHERE user_id = ?)`
+
+// Record stores activities for a user and source in one transaction. The
+// newest write, by revision and not by clock, decides which source and which
+// activities Snapshot returns.
+func (s *Store) Record(ctx context.Context, userID, source string, activities []Activity, now time.Time, mode Mode) (SyncResult, error) {
 	if s == nil || s.db == nil {
 		return SyncResult{}, errors.New("fitness activity store is required")
 	}
@@ -87,12 +96,46 @@ func (s *Store) Sync(ctx context.Context, userID, source string, activities []Ac
 	if userID == "" || source == "" {
 		return SyncResult{}, errors.New("fitness activity identity and source are required")
 	}
+	if mode < Accumulate || mode > Extend {
+		return SyncResult{}, errors.New("unknown fitness write mode")
+	}
 	if now.IsZero() {
 		now = time.Now()
 	}
 	syncedAt := now.UTC().Format(time.RFC3339)
 	updatedAt := now.UTC().UnixMilli()
-	statements := make([]storage.Statement, 0, len(activities)+1)
+	replaces := 0
+	if mode != Accumulate {
+		replaces = 1
+	}
+	statements := make([]storage.Statement, 0, 2*len(activities)+3)
+	if mode == Extend {
+		// Keep the current list visible under the new revision. Must run before
+		// the state row moves to that revision.
+		statements = append(statements, storage.Statement{
+			SQL: `UPDATE fitness_activity_revisions SET revision = ` + nextRevision + `
+                  WHERE user_id = ? AND source = ? AND revision = (
+                    SELECT revision FROM fitness_source_state WHERE user_id = ? AND source = ? AND replaces = 1)`,
+			Params: []any{userID, userID, source, userID, source},
+		})
+	}
+	statements = append(statements,
+		storage.Statement{
+			SQL: `INSERT INTO fitness_source_state (user_id, source, revision, replaces)
+                  VALUES (?, ?, ` + nextRevision + `, ?)
+                  ON CONFLICT(user_id, source) DO UPDATE SET
+                    revision = excluded.revision, replaces = excluded.replaces`,
+			Params: []any{userID, source, userID, replaces},
+		},
+		storage.Statement{
+			SQL: `INSERT INTO fitness_sync_sources (user_id, source, synced_at, accepted_count)
+                  VALUES (?, ?, ?, ?)
+                  ON CONFLICT(user_id, source) DO UPDATE SET
+                    synced_at = excluded.synced_at,
+                    accepted_count = excluded.accepted_count`,
+			Params: []any{userID, source, syncedAt, len(activities)},
+		},
+	)
 	for _, activity := range activities {
 		startDate := ""
 		if activity.StartDate != nil {
@@ -122,26 +165,30 @@ func (s *Store) Sync(ctx context.Context, userID, source string, activities []Ac
 				activity.DistanceM, activity.MovingTimeS, activity.ElapsedTimeS, activity.TotalElevationGainM,
 				activity.AverageHeartrate, activity.PerceivedEffort, activity.DataOrigin, updatedAt,
 			},
+		}, storage.Statement{
+			SQL: `INSERT INTO fitness_activity_revisions (user_id, source, source_activity_id, revision)
+                  VALUES (?, ?, ?, (SELECT revision FROM fitness_source_state WHERE user_id = ? AND source = ?))
+                  ON CONFLICT(user_id, source, source_activity_id) DO UPDATE SET revision = excluded.revision`,
+			Params: []any{userID, source, activity.ID, userID, source},
 		})
 	}
-	statements = append(statements, storage.Statement{
-		SQL: `INSERT INTO fitness_sync_sources (user_id, source, synced_at, accepted_count)
-              VALUES (?, ?, ?, ?)
-              ON CONFLICT(user_id, source) DO UPDATE SET
-                synced_at = excluded.synced_at,
-                accepted_count = excluded.accepted_count`,
-		Params: []any{userID, source, syncedAt, len(activities)},
-	})
 	if _, err := s.db.Run(ctx, statements...); err != nil {
-		return SyncResult{}, fmt.Errorf("sync fitness activities: %w", err)
+		return SyncResult{}, fmt.Errorf("record fitness activities: %w", err)
 	}
 	return SyncResult{Accepted: len(activities), SyncedAt: syncedAt}, nil
 }
 
+// newestSource picks the user's most recently written source. Rows without a
+// state row are legacy and rank as revision 0, after anything written since.
+const newestSource = `SELECT s.source FROM fitness_sync_sources s
+  LEFT JOIN fitness_source_state t ON t.user_id = s.user_id AND t.source = s.source
+  WHERE s.user_id = ?
+  ORDER BY COALESCE(t.revision, 0) DESC, s.synced_at DESC, s.source LIMIT 1`
+
+// Snapshot returns the newest source and only that source's current
+// activities, so rows from another source or from a superseded report never
+// appear as part of it. Both reads share one transaction.
 func (s *Store) Snapshot(ctx context.Context, userID string, limit int) (Snapshot, error) {
-	if s == nil || s.db == nil {
-		return Snapshot{}, errors.New("fitness activity store is required")
-	}
 	userID = strings.TrimSpace(userID)
 	if userID == "" {
 		return Snapshot{}, errors.New("fitness activity identity is required")
@@ -155,22 +202,28 @@ func (s *Store) Snapshot(ctx context.Context, userID string, limit int) (Snapsho
 	results, err := s.db.Run(
 		ctx,
 		storage.Statement{
-			SQL:    `SELECT source, synced_at FROM fitness_sync_sources WHERE user_id = ? ORDER BY synced_at DESC LIMIT 1`,
-			Params: []any{userID},
+			SQL:    `SELECT source, synced_at FROM fitness_sync_sources WHERE user_id = ? AND source = (` + newestSource + `)`,
+			Params: []any{userID, userID},
 		},
 		storage.Statement{
-			SQL: `SELECT source_activity_id, source, name, sport_type, start_date, end_date,
-                    distance_m, moving_time_s, elapsed_time_s, total_elevation_gain_m,
-                    average_heartrate, perceived_effort, data_origin
-                  FROM fitness_activities WHERE user_id = ? ORDER BY start_date DESC LIMIT ?`,
-			Params: []any{userID, limit},
+			SQL: `SELECT a.source_activity_id AS id, a.source, a.name, a.sport_type, a.start_date, a.end_date,
+                    a.distance_m, a.moving_time_s, a.elapsed_time_s, a.total_elevation_gain_m,
+                    a.average_heartrate, a.perceived_effort, a.data_origin
+                  FROM fitness_activities a
+                  LEFT JOIN fitness_source_state t ON t.user_id = a.user_id AND t.source = a.source
+                  LEFT JOIN fitness_activity_revisions r
+                    ON r.user_id = a.user_id AND r.source = a.source AND r.source_activity_id = a.source_activity_id
+                  WHERE a.user_id = ? AND a.source = (` + newestSource + `)
+                    AND (COALESCE(t.replaces, 0) = 0 OR COALESCE(r.revision, 0) = t.revision)
+                  ORDER BY a.start_date DESC, a.source_activity_id LIMIT ?`,
+			Params: []any{userID, userID, limit},
 		},
 	)
 	if err != nil {
 		return Snapshot{}, fmt.Errorf("load fitness activities: %w", err)
 	}
 	snapshot := Snapshot{Activities: []Activity{}}
-	if len(results) > 0 && len(results[0].Rows) > 0 {
+	if len(results[0].Rows) > 0 {
 		var row syncSourceRow
 		if err := json.Unmarshal(results[0].Rows[0], &row); err != nil || row.Source == "" || row.SyncedAt == "" {
 			return Snapshot{}, errors.New("decode fitness sync source")
@@ -178,9 +231,6 @@ func (s *Store) Snapshot(ctx context.Context, userID string, limit int) (Snapsho
 		snapshot.Connected = true
 		snapshot.Source = row.Source
 		snapshot.SyncedAt = row.SyncedAt
-	}
-	if len(results) < 2 {
-		return snapshot, nil
 	}
 	for _, row := range results[1].Rows {
 		activity, decodeErr := decodeActivity(row)
@@ -193,29 +243,18 @@ func (s *Store) Snapshot(ctx context.Context, userID string, limit int) (Snapsho
 }
 
 func decodeActivity(raw jsontext.Value) (Activity, error) {
-	var row activityRow
-	if err := json.Unmarshal(raw, &row); err != nil {
+	var activity Activity
+	if err := json.Unmarshal(raw, &activity); err != nil {
 		return Activity{}, errors.New("decode fitness activity")
 	}
-	if row.SourceActivityID == "" || row.Name == "" || row.StartDate == nil || strings.TrimSpace(*row.StartDate) == "" {
+	if activity.ID == "" || activity.Name == "" || activity.StartDate == nil || strings.TrimSpace(*activity.StartDate) == "" {
 		return Activity{}, errors.New("decode fitness activity")
 	}
-	startDate := strings.TrimSpace(*row.StartDate)
-	return Activity{
-		ID:                  row.SourceActivityID,
-		Source:              row.Source,
-		Name:                row.Name,
-		SportType:           normalizedString(row.SportType),
-		StartDate:           &startDate,
-		EndDate:             normalizedString(row.EndDate),
-		DistanceM:           row.DistanceM,
-		MovingTimeS:         row.MovingTimeS,
-		ElapsedTimeS:        row.ElapsedTimeS,
-		TotalElevationGainM: row.TotalElevationGainM,
-		AverageHeartrate:    row.AverageHeartrate,
-		PerceivedEffort:     row.PerceivedEffort,
-		DataOrigin:          normalizedString(row.DataOrigin),
-	}, nil
+	activity.StartDate = normalizedString(activity.StartDate)
+	activity.SportType = normalizedString(activity.SportType)
+	activity.EndDate = normalizedString(activity.EndDate)
+	activity.DataOrigin = normalizedString(activity.DataOrigin)
+	return activity, nil
 }
 
 func normalizedString(value *string) *string {

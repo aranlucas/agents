@@ -13,11 +13,12 @@ func TestStopAndHoldKeepsNewRunsOutUntilReleased(t *testing.T) {
 	runs := newActiveRuns()
 	key := runKey{AppName: "app", AgentRoute: "agent", UserID: "user", ThreadID: "thread"}
 	start := func() error {
-		lease, err := runs.startDurable(t.Context(), key, "run", time.Now().Add(time.Minute), func() {})
+		lease, err := runs.start(key, func() {})
 		if err != nil {
 			return err
 		}
-		return lease.finish()
+		lease.finish()
+		return nil
 	}
 
 	first, err := runs.stopAndHold(t.Context(), key)
@@ -43,7 +44,7 @@ func TestStopAndHoldKeepsNewRunsOutUntilReleased(t *testing.T) {
 func TestStopAndHoldGivesUpOnARunThatDoesNotStop(t *testing.T) {
 	runs := newActiveRuns()
 	key := runKey{AppName: "app", AgentRoute: "agent", UserID: "user", ThreadID: "thread"}
-	lease, err := runs.startDurable(t.Context(), key, "run", time.Now().Add(time.Minute), func() {})
+	lease, err := runs.start(key, func() {})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,10 +53,8 @@ func TestStopAndHoldGivesUpOnARunThatDoesNotStop(t *testing.T) {
 	if _, err := runs.stopAndHold(ctx, key); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("stopAndHold = %v, want %v", err, context.DeadlineExceeded)
 	}
-	if err := lease.finish(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := runs.startDurable(t.Context(), key, "next", time.Now().Add(time.Minute), func() {}); err != nil {
+	lease.finish()
+	if _, err := runs.start(key, func() {}); err != nil {
 		t.Fatalf("start after the failed deletion: %v", err)
 	}
 }

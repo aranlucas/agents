@@ -40,7 +40,7 @@ func TestWellnessTaskAgentsShareStateInRequiredOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	built, err := New(ModelSet{Coordinator: coordinatorModel}, fitnessAgent, groceryAgent)
+	built, err := New(coordinatorModel, fitnessAgent, groceryAgent)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestWellnessTaskAgentsShareStateInRequiredOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state := agentStateMap(loaded.Session.State())
+	state := maps.Collect(loaded.Session.State().All())
 	if state["training_plan"] != "Monday: easy run" || state["meal_plan"] != "Monday: salmon bowl" || state["weekly_plan"] != validWeeklyPlan() || state["status"] != StatusReady {
 		t.Fatalf("state = %#v", state)
 	}
@@ -114,9 +114,4 @@ func connectedWellnessState() map[string]any {
 	state := StateDefaults()
 	state["fitness_data_connected"], state["kroger_connected"] = true, true
 	return state
-}
-
-func agentStateMap(state session.ReadonlyState) map[string]any {
-	result := maps.Collect(state.All())
-	return result
 }

@@ -53,7 +53,7 @@ func (r *CopilotKitRuntime) listThreads(w http.ResponseWriter, request *http.Req
 	}
 	agents := r.agents
 	if agentID := strings.TrimSpace(request.URL.Query().Get("agentId")); agentID != "" {
-		agent, ok := r.byID[agentID]
+		agent, ok := r.byRoute[agentID]
 		if !ok {
 			writeJSONErrorMessage(w, http.StatusBadRequest, "Invalid request", "agentId is not a known agent")
 			return
@@ -78,9 +78,7 @@ func (r *CopilotKitRuntime) listThreads(w http.ResponseWriter, request *http.Req
 		return strings.Compare(left.ID, right.ID)
 	})
 
-	if err := common.WriteJSON(w, http.StatusOK, runtimeThreadsResponse{Threads: threads}); err != nil {
-		log.Printf("write JSON response: %v", err)
-	}
+	common.WriteJSONAndLogError(w, http.StatusOK, runtimeThreadsResponse{Threads: threads})
 }
 
 // deleteThread serves the request CopilotKit's useThreads().deleteThread sends:
@@ -106,7 +104,7 @@ func (r *CopilotKitRuntime) deleteThread(w http.ResponseWriter, request *http.Re
 		writeJSONErrorMessage(w, http.StatusBadRequest, "Invalid request", "a JSON body with agentId is required")
 		return
 	}
-	agent, ok := r.byID[strings.TrimSpace(input.AgentID)]
+	agent, ok := r.byRoute[strings.TrimSpace(input.AgentID)]
 	if !ok {
 		writeJSONErrorMessage(w, http.StatusBadRequest, "Invalid request", "Valid agentId is required")
 		return
@@ -121,9 +119,7 @@ func (r *CopilotKitRuntime) deleteThread(w http.ResponseWriter, request *http.Re
 		writeJSONError(w, http.StatusInternalServerError, "thread_delete_failed")
 		return
 	}
-	if err := common.WriteJSON(w, http.StatusOK, map[string]any{"threadId": threadID, "deleted": existed}); err != nil {
-		log.Printf("write JSON response: %v", err)
-	}
+	common.WriteJSONAndLogError(w, http.StatusOK, map[string]any{"threadId": threadID, "deleted": existed})
 }
 
 // signedInUser returns the caller's identity, or answers 401 when the request

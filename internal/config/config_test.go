@@ -89,7 +89,7 @@ func TestLoadProductionFailsClosed(t *testing.T) {
 		"bad legacy user IDs":   func(env map[string]string) { env["LEGACY_USER_IDS_BY_SUB"] = "sub-without-user-id" },
 	} {
 		t.Run(name, func(t *testing.T) {
-			env := mapsClone(base)
+			env := maps.Clone(base)
 			mutate(env)
 			if _, err := Load(func(key string) string { return env[key] }); err == nil {
 				t.Fatal("Load() succeeded")
@@ -238,21 +238,9 @@ func TestLoadIntegrationsDefaultsAndValidation(t *testing.T) {
 	if err != nil || integrations.KrogerMCPURL != defaultKrogerMCPURL || integrations.TRVLMCPURL != defaultTRVLMCPURL {
 		t.Fatalf("defaults = %#v, %v", integrations, err)
 	}
-	for name, bad := range map[string][2]string{
-		"plain HTTP MCP": {"KROGER_MCP_URL", "http://example.com/mcp"},
-	} {
-		t.Run(name, func(t *testing.T) {
-			if _, err := LoadIntegrations(func(key string) string { return map[string]string{bad[0]: bad[1]}[key] }); err == nil {
-				t.Fatal("LoadIntegrations() succeeded")
-			}
-		})
+	if _, err := LoadIntegrations(func(key string) string { return map[string]string{"KROGER_MCP_URL": "http://example.com/mcp"}[key] }); err == nil {
+		t.Fatal("LoadIntegrations() accepted a plain HTTP MCP URL")
 	}
-}
-
-func mapsClone(source map[string]string) map[string]string {
-	clone := make(map[string]string, len(source))
-	maps.Copy(clone, source)
-	return clone
 }
 
 func requiredEnv() map[string]string {

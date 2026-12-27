@@ -44,18 +44,7 @@ type threadGateway struct {
 // a temporary SQLite file.
 func newThreadGateway(t *testing.T, llm model.LLM) *threadGateway {
 	t.Helper()
-	db, err := storage.Open(filepath.Join(t.TempDir(), "agents.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-	if err := db.Migrate(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	sessions, err := db.NewSessionService()
-	if err != nil {
-		t.Fatal(err)
-	}
+	db, sessions := openMigratedDB(t, filepath.Join(t.TempDir(), "agents.db"))
 	g := &threadGateway{db: db, sessions: sessions, artifacts: storage.NewArtifactService(db), pending: storage.NewPendingStore(db, time.Now)}
 	var entries []agentruntime.Entry
 	for _, route := range []string{"travel", "fitness"} {
@@ -97,12 +86,14 @@ func (g *threadGateway) seed(t *testing.T, app, user, thread string) {
 	if err := g.pending.Register(ctx, agui.ToolScope{AppName: app, UserID: user, ThreadID: thread}, "call-1", "confirm", nil); err != nil {
 		t.Fatal(err)
 	}
-	key := agui.ActiveRunKey{AppName: app, UserID: user, ThreadID: thread}
-	if err := g.sessions.BeginActiveRun(ctx, key, "run-1", time.Now().Add(time.Minute)); err != nil {
-		t.Fatal(err)
-	}
-	if err := g.sessions.AppendActiveRunEvent(ctx, key, "run-1", 0, []byte(`{"type":"RUN_STARTED"}`), false); err != nil {
-		t.Fatal(err)
+	// Rows an older gateway version wrote for a run that was still active.
+	for _, statement := range []string{
+		"INSERT INTO agui_active_runs VALUES (?, ?, ?, 'run-1', 'active', 0, 1, 1, 9)",
+		"INSERT INTO agui_active_run_events VALUES (?, ?, ?, 'run-1', 0, '{}', 1)",
+	} {
+		if _, err := g.db.SQL().ExecContext(ctx, statement, app, user, thread); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

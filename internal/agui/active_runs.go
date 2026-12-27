@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"sync"
-	"time"
 )
 
 const (
@@ -12,8 +11,11 @@ const (
 	maximumActiveReplayEvents = 16 << 10
 	terminalReplayByteReserve = 64 << 10
 	terminalEventReserve      = 16
-	activeRunLeaseGrace       = time.Minute
 )
+
+// ErrActiveRunExists reports that the thread already has a run in progress or
+// is being deleted.
+var ErrActiveRunExists = errors.New("AG-UI run already active")
 
 var errActiveReplayLimit = errors.New("active AG-UI replay limit exceeded")
 
@@ -24,16 +26,15 @@ type runKey struct {
 	ThreadID   string
 }
 
-// activeRuns owns process-local execution control and the low-latency replay
-// path. When configured, ActiveRunStore mirrors ownership and validated events
-// to the database so other gateway processes can connect or request cancellation.
+// activeRuns owns process-local execution control and replay. The gateway
+// serves one SQLite replica, so a run's owner and its replay followers always
+// share this process.
 type activeRuns struct {
 	mu   sync.Mutex
 	runs map[runKey]*activeRun
 	// held counts the deletions in progress per thread. A held thread cannot
 	// start a run, which would write rows behind the deletion.
-	held  map[runKey]int
-	store ActiveRunStore
+	held map[runKey]int
 }
 
 type activeRun struct {
@@ -44,10 +45,6 @@ type activeRun struct {
 	changed  chan struct{}
 	done     bool
 	terminal bool
-	key      ActiveRunKey
-	runID    string
-	store    ActiveRunStore
-	sequence int64
 }
 
 type activeRunLease struct {
@@ -56,35 +53,17 @@ type activeRunLease struct {
 	run   *activeRun
 }
 
-func newActiveRuns(stores ...ActiveRunStore) *activeRuns {
-	var store ActiveRunStore
-	if len(stores) > 0 {
-		store = stores[0]
-	}
-	return &activeRuns{runs: make(map[runKey]*activeRun), held: make(map[runKey]int), store: store}
+func newActiveRuns() *activeRuns {
+	return &activeRuns{runs: make(map[runKey]*activeRun), held: make(map[runKey]int)}
 }
 
-func (r *activeRuns) start(key runKey, cancel context.CancelFunc) (*activeRunLease, bool) {
-	lease, err := r.startDurable(context.Background(), key, "local", time.Now().Add(time.Hour), cancel)
-	return lease, err == nil
-}
-
-func (r *activeRuns) startDurable(ctx context.Context, key runKey, runID string, expiresAt time.Time, cancel context.CancelFunc) (*activeRunLease, error) {
-	if r == nil {
-		return nil, nil
-	}
-	durableKey := ActiveRunKey{AppName: key.AppName, UserID: key.UserID, ThreadID: key.ThreadID}
-	if r.store != nil {
-		if err := r.store.BeginActiveRun(ctx, durableKey, runID, expiresAt); err != nil {
-			return nil, err
-		}
-	}
+func (r *activeRuns) start(key runKey, cancel context.CancelFunc) (*activeRunLease, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if _, exists := r.runs[key]; exists || r.held[key] > 0 {
 		return nil, ErrActiveRunExists
 	}
-	started := &activeRun{cancel: cancel, changed: make(chan struct{}), key: durableKey, runID: runID, store: r.store}
+	started := &activeRun{cancel: cancel, changed: make(chan struct{})}
 	r.runs[key] = started
 	return &activeRunLease{owner: r, key: key, run: started}, nil
 }
@@ -98,15 +77,13 @@ func (r *activeRuns) lookup(key runKey) *activeRun {
 	return r.runs[key]
 }
 
+// stop cancels the thread's run in this process and reports whether one exists.
 func (r *activeRuns) stop(key runKey) bool {
 	run := r.lookup(key)
 	if run == nil {
 		return false
 	}
-	run.mu.Lock()
-	cancel := run.cancel
-	run.mu.Unlock()
-	cancel()
+	run.cancel()
 	return true
 }
 
@@ -145,17 +122,7 @@ func (r *activeRuns) stopAndHold(ctx context.Context, key runKey) (release func(
 	}
 }
 
-func (r *activeRuns) requestStop(ctx context.Context, key runKey) (bool, error) {
-	if r.stop(key) {
-		return true, nil
-	}
-	if r == nil || r.store == nil {
-		return false, nil
-	}
-	return r.store.RequestActiveRunStop(ctx, ActiveRunKey{AppName: key.AppName, UserID: key.UserID, ThreadID: key.ThreadID})
-}
-
-func (l *activeRunLease) publish(ctx context.Context, encoded []byte, terminal bool) error {
+func (l *activeRunLease) publish(encoded []byte, terminal bool) error {
 	if l == nil || len(encoded) == 0 {
 		return nil
 	}
@@ -173,23 +140,17 @@ func (l *activeRunLease) publish(ctx context.Context, encoded []byte, terminal b
 	if l.run.bytes+len(encoded) > byteLimit || len(l.run.events)+1 > eventLimit {
 		return errActiveReplayLimit
 	}
-	if l.run.store != nil {
-		if err := l.run.store.AppendActiveRunEvent(ctx, l.run.key, l.run.runID, l.run.sequence, encoded, terminal); err != nil {
-			return err
-		}
-	}
 	l.run.events = append(l.run.events, append([]byte(nil), encoded...))
 	l.run.bytes += len(encoded)
-	l.run.sequence++
 	l.run.terminal = terminal
 	close(l.run.changed)
 	l.run.changed = make(chan struct{})
 	return nil
 }
 
-func (l *activeRunLease) finish(contexts ...context.Context) error {
+func (l *activeRunLease) finish() {
 	if l == nil {
-		return nil
+		return
 	}
 	l.run.mu.Lock()
 	if !l.run.done {
@@ -203,14 +164,6 @@ func (l *activeRunLease) finish(contexts ...context.Context) error {
 		delete(l.owner.runs, l.key)
 	}
 	l.owner.mu.Unlock()
-	if l.run.store != nil {
-		ctx := context.Background()
-		if len(contexts) > 0 {
-			ctx = contexts[0]
-		}
-		return l.run.store.FinishActiveRun(ctx, l.run.key, l.run.runID, time.Now().Add(time.Minute))
-	}
-	return nil
 }
 
 // replay streams every event already emitted by the run, then follows new
@@ -219,10 +172,10 @@ func (r *activeRun) replay(ctx context.Context, emit func([]byte) error) error {
 	cursor := 0
 	for {
 		r.mu.Lock()
-		pending := make([][]byte, len(r.events[cursor:]))
-		for index, encoded := range r.events[cursor:] {
-			pending[index] = append([]byte(nil), encoded...)
-		}
+		// Published events are private copies that nothing modifies, and the
+		// slice only grows, so readers can share them. Emit callbacks must not
+		// modify the bytes they receive.
+		pending := r.events[cursor:]
 		cursor = len(r.events)
 		done := r.done
 		changed := r.changed

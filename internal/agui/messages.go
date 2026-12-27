@@ -65,6 +65,9 @@ func eventToMessages(event *session.Event) ([]types.Message, error) {
 			continue
 		}
 		if part.Text != "" {
+			if isContextPart(part) {
+				continue
+			}
 			if part.Thought {
 				thinking.WriteString(part.Text)
 			} else {
@@ -113,16 +116,9 @@ func eventToMessages(event *session.Event) ([]types.Message, error) {
 		return nil, err
 	}
 	if textContent != "" || len(toolCalls) > 0 {
-		assistant := types.Message{ID: event.ID, Role: types.RoleAssistant, ToolCalls: toolCalls}
+		assistant := types.Message{ID: event.ID, Role: types.RoleAssistant, ToolCalls: toolCalls, Name: event.Author}
 		if textContent != "" {
 			assistant.Content = textContent
-		}
-		// Mirrors Python's `author if author != "model" else None`: ADK-Go
-		// never actually sets Author to "model" (see eventsToMessages'
-		// doc comment), but the guard is kept to stay literally symmetric
-		// with the reference implementation.
-		if event.Author != "" && event.Author != "model" {
-			assistant.Name = event.Author
 		}
 		out = append(out, assistant)
 	}
@@ -143,16 +139,16 @@ func toAGUIToolCalls(calls []*genai.FunctionCall) ([]types.ToolCall, error) {
 		if call == nil || !ClientCallID.MatchString(call.ID) || call.Name == "" {
 			return nil, errors.New("invalid persisted tool call")
 		}
-		arguments, err := encodeToolArgs(call.Args)
+		encoded, err := json.Marshal(call.Args)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("encode persisted tool arguments: %w", err)
 		}
 		out = append(out, types.ToolCall{
 			ID:   call.ID,
 			Type: "function",
 			Function: types.FunctionCall{
 				Name:      call.Name,
-				Arguments: arguments,
+				Arguments: string(encoded),
 			},
 		})
 	}
@@ -167,11 +163,7 @@ func toolResultMessage(eventID string, index int, response *genai.FunctionRespon
 	if response == nil || !ClientCallID.MatchString(response.ID) {
 		return types.Message{}, errors.New("invalid persisted tool result")
 	}
-	payload := response.Response
-	if payload == nil {
-		payload = map[string]any{}
-	}
-	encoded, err := json.Marshal(payload)
+	encoded, err := json.Marshal(response.Response)
 	if err != nil {
 		return types.Message{}, fmt.Errorf("encode persisted tool result: %w", err)
 	}
@@ -181,15 +173,4 @@ func toolResultMessage(eventID string, index int, response *genai.FunctionRespon
 		Content:    string(encoded),
 		ToolCallID: response.ID,
 	}, nil
-}
-
-func encodeToolArgs(args map[string]any) (string, error) {
-	if args == nil {
-		return "{}", nil
-	}
-	encoded, err := json.Marshal(args)
-	if err != nil {
-		return "", fmt.Errorf("encode persisted tool arguments: %w", err)
-	}
-	return string(encoded), nil
 }

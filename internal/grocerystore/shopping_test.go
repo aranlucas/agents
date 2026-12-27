@@ -15,7 +15,11 @@ func TestRecordOrderCountsItemsAndRecentOrdersGroupProducts(t *testing.T) {
 		case 1:
 			return mutationResults(len(statements))
 		case 2:
+			// The eight results the profile snapshot query returns, in order:
+			// preferred store, pantry, equipment, orders, order items, frequent
+			// items, revision and artifact reference.
 			return []storage.Result{
+				queryResult(t), queryResult(t), queryResult(t),
 				queryResult(
 					t,
 					Order{ID: "order_2", TotalItems: 1, PlacedAt: 2},
@@ -27,6 +31,7 @@ func TestRecordOrderCountsItemsAndRecentOrdersGroupProducts(t *testing.T) {
 					map[string]any{"order_id": "order_1", "position": 0, "upc": "upc_1", "name": "Milk", "quantity": 1, "product_provider": "kroger", "product_id": "upc_1"},
 					map[string]any{"order_id": "order_1", "position": 1, "upc": "", "name": "Eggs", "quantity": 2, "product_provider": "trader_joes", "product_id": "sku_2"},
 				),
+				queryResult(t), queryResult(t), queryResult(t),
 			}
 		default:
 			t.Fatalf("unexpected database request %d: %#v", requests, statements)
@@ -46,10 +51,11 @@ func TestRecordOrderCountsItemsAndRecentOrdersGroupProducts(t *testing.T) {
 		t.Fatalf("recorded = %#v", recorded)
 	}
 
-	orders, err := store.RecentOrders(t.Context(), "user_1", 10)
+	snapshot, err := store.loadShoppingProfileSnapshot(t.Context(), "user_1")
 	if err != nil {
 		t.Fatal(err)
 	}
+	orders := snapshot.Profile.RecentOrders
 	if len(orders) != 2 || orders[0].ID != "order_2" || len(orders[1].Items) != 2 || orders[1].Items[1].Name != "Eggs" ||
 		orders[1].Items[1].Product == nil || orders[1].Items[1].Product.Provider != "trader_joes" || orders[1].Items[1].UPC != "" {
 		t.Fatalf("orders = %#v", orders)
@@ -88,10 +94,11 @@ func TestShoppingProfileDecodesEveryProfileSection(t *testing.T) {
 			queryResult(t), queryResult(t),
 		}
 	})
-	profile, err := store.ShoppingProfile(t.Context(), "user_1")
+	snapshot, err := store.loadShoppingProfileSnapshot(t.Context(), "user_1")
 	if err != nil {
 		t.Fatal(err)
 	}
+	profile := snapshot.Profile
 	if profile.PreferredStore == nil || len(profile.Pantry) != 1 || len(profile.Equipment) != 1 || len(profile.FrequentItems) != 1 {
 		t.Fatalf("shopping profile = %#v", profile)
 	}

@@ -2,7 +2,6 @@ package auth
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -20,25 +19,9 @@ func TestPublicRouteUsesAnonymousIdentity(t *testing.T) {
 			t.Fatalf("identity = %#v, %v", identity, ok)
 		}
 		w.WriteHeader(http.StatusNoContent)
-	}))
+	}), nil)
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/resume/agui", nil))
-	if recorder.Code != http.StatusNoContent {
-		t.Fatalf("status = %d", recorder.Code)
-	}
-}
-
-func TestPublicRoutePrefixUsesAnonymousIdentity(t *testing.T) {
-	handler := RequireIdentity(map[string]bool{"/agent/resume/stop/*": true}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		identity, ok := FromContext(r.Context())
-		if !ok || !identity.Public {
-			t.Fatalf("identity = %#v, %v", identity, ok)
-		}
-		w.WriteHeader(http.StatusNoContent)
-	}))
-
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/agent/resume/stop/thread-123", nil))
 	if recorder.Code != http.StatusNoContent {
 		t.Fatalf("status = %d", recorder.Code)
 	}
@@ -57,32 +40,6 @@ func TestPublicRouteUsesVerifiedIdentityWhenBearerTokenIsPresent(t *testing.T) {
 	}), verifier)
 	request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/resume/agui", nil)
 	request.Header.Set("Authorization", "Bearer session-token")
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, request)
-	if recorder.Code != http.StatusNoContent {
-		t.Fatalf("status = %d", recorder.Code)
-	}
-}
-
-func TestProtectedRouteAcceptsFirstSuccessfulVerifier(t *testing.T) {
-	first := tokenVerifierFunc(func(context.Context, string) (Identity, error) {
-		return Identity{}, errors.New("not a gateway token")
-	})
-	second := tokenVerifierFunc(func(_ context.Context, token string) (Identity, error) {
-		if token != "second-token" {
-			return Identity{}, errors.New("not a second-verifier token")
-		}
-		return Identity{Subject: "user-b", UserID: "user-b"}, nil
-	})
-	handler := RequireIdentity(nil, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		identity, ok := FromContext(r.Context())
-		if !ok || identity.UserID != "user-b" {
-			t.Fatalf("identity = %#v, %v", identity, ok)
-		}
-		w.WriteHeader(http.StatusNoContent)
-	}), first, second)
-	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/agent/grocery/run", nil)
-	request.Header.Set("Authorization", "Bearer second-token")
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)
 	if recorder.Code != http.StatusNoContent {
@@ -142,7 +99,7 @@ func TestProtectedRouteFailsClosedWithoutVerifier(t *testing.T) {
 	server := authtest.NewServer(t)
 	handler := RequireIdentity(nil, http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Error("request reached a protected handler without a verifier")
-	}))
+	}), nil)
 	request := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/travel/agui", nil)
 	request.Header.Set("Authorization", "Bearer "+server.Token(t, "user-a"))
 	recorder := httptest.NewRecorder()

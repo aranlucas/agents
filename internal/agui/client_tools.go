@@ -26,11 +26,8 @@ const (
 
 var (
 	ErrPendingToolNotFound = errors.New("pending client tool not found")
-	// ClientToolName validates a frontend tool name. These come from our own
-	// AG-UI client tool declarations, so they're required to look like
-	// identifiers. Exported so PendingTools implementations outside this
-	// package (e.g. a SQLite-backed store) can apply the same contract without
-	// depending on this package.
+	// ClientToolName validates a frontend tool name, which must look like an
+	// identifier. The SQLite pending-tool store applies the same rule.
 	ClientToolName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.:-]{0,63}$`)
 	// ClientCallID validates a tool-call identity token. Unlike
 	// ClientToolName, call IDs are assigned by the model provider (or by
@@ -70,22 +67,12 @@ type PendingToolResult struct {
 	Payload jsontext.Value
 }
 
-type clientToolStatus string
-
-const clientToolStatusPending clientToolStatus = "pending"
-
 type clientToolPendingResult struct {
-	Status clientToolStatus `json:"status"`
-	CallID string           `json:"call_id"`
+	Status string `json:"status"`
+	CallID string `json:"call_id"`
 }
 
 func buildClientTools(input []types.Tool, pending PendingTools) ([]tool.Tool, error) {
-	if pending == nil {
-		return nil, errors.New("pending client tool store is required")
-	}
-	if err := validateClientToolDefinitions(input); err != nil {
-		return nil, err
-	}
 	tools := make([]tool.Tool, 0, len(input))
 	for _, definition := range input {
 		schema, err := clientSchema(definition.Parameters)
@@ -102,7 +89,7 @@ func buildClientTools(input []types.Tool, pending PendingTools) ([]tool.Tool, er
 			if err := pending.Register(ctx, scope, ctx.FunctionCallID(), name, encoded); err != nil {
 				return clientToolPendingResult{}, err
 			}
-			return clientToolPendingResult{Status: clientToolStatusPending, CallID: ctx.FunctionCallID()}, nil
+			return clientToolPendingResult{Status: "pending", CallID: ctx.FunctionCallID()}, nil
 		})
 		if err != nil {
 			return nil, err
@@ -147,15 +134,6 @@ func validateClientToolDefinitions(input []types.Tool) error {
 // construction time via llmagent.Config.Toolsets, transparently observes
 // a different set of client tools on every request without needing the
 // framework to reconstruct or swap the toolset itself.
-//
-// This mirrors the Python ag_ui_adk package's design one level up: there,
-// ADKAgent physically substitutes a placeholder AGUIToolset for a
-// per-run ClientProxyToolset in a shallow copy of the agent tree
-// (ag_ui_adk/agui_toolset.py, ag_ui_adk/client_proxy_toolset.py) because
-// ADK-Python's tool resolution is comparatively static. ADK-Go's
-// Toolset.Tools callback already receives per-invocation context, so the
-// same per-run behavior is achieved by reading invocation state instead
-// of replacing the toolset object.
 const ClientToolsStateKey = session.KeyPrefixTemp + "agui_client_tools"
 
 // AGUIToolset is the construction-time declaration for frontend tools. Like

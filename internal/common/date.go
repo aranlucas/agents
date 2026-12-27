@@ -8,15 +8,6 @@ import (
 	"google.golang.org/adk/v2/tool/functiontool"
 )
 
-type (
-	Clock     interface{ Now() time.Time }
-	realClock struct{}
-)
-
-func (realClock) Now() time.Time { return time.Now() }
-
-type CurrentDate struct{ Date, Weekday, Month string }
-
 type currentDateArgs struct{}
 
 type currentDateResult struct {
@@ -26,12 +17,10 @@ type currentDateResult struct {
 	Month   string `json:"month,omitempty"`
 }
 
-func DateDetails(clock Clock) CurrentDate {
-	if clock == nil {
-		clock = realClock{}
-	}
-	now := clock.Now().UTC()
-	return CurrentDate{Date: now.Format(time.DateOnly), Weekday: now.Format("Monday"), Month: now.Format("January 2006")}
+// DateDetails describes the UTC calendar day that contains now.
+func DateDetails(now time.Time) currentDateResult {
+	now = now.UTC()
+	return currentDateResult{OK: true, Date: now.Format(time.DateOnly), Weekday: now.Format("Monday"), Month: now.Format("January 2006")}
 }
 
 func CurrentDateTool() (tool.Tool, error) {
@@ -42,6 +31,5 @@ func CurrentDateTool() (tool.Tool, error) {
 }
 
 func getCurrentDate(_ agent.Context, _ currentDateArgs) (currentDateResult, error) {
-	date := DateDetails(nil)
-	return currentDateResult{OK: true, Date: date.Date, Weekday: date.Weekday, Month: date.Month}, nil
+	return DateDetails(time.Now()), nil
 }

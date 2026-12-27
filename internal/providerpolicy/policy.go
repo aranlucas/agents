@@ -6,6 +6,7 @@ package providerpolicy
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"time"
 
 	"github.com/aranlucas/agents/internal/config"
@@ -31,7 +32,6 @@ const (
 type Policy struct {
 	Provider          string
 	Model             string
-	ReasoningEffort   string
 	RequestsPerMinute int
 	Fallbacks         []string
 
@@ -74,13 +74,9 @@ func ResolveAgent(providers map[string]config.Provider, workload Workload) (conf
 func ResolveRequired(providers map[string]config.Provider, policy Policy) (config.Provider, error) {
 	provider, ok := providers[policy.Provider]
 	if !ok {
-		if policy.missingProviderMessage != "" {
-			return config.Provider{}, errors.New(policy.missingProviderMessage)
-		}
-		return config.Provider{}, fmt.Errorf("provider %q is required", policy.Provider)
+		return config.Provider{}, errors.New(policy.missingProviderMessage)
 	}
 	provider.Model = policy.Model
-	provider.ReasoningEffort = policy.ReasoningEffort
 	provider.RequestsPerMinute = policy.RequestsPerMinute
 	provider.Fallbacks = configuredFallbacks(providers, policy.Fallbacks)
 	// Reserve time for another provider if the primary stalls before output.
@@ -94,11 +90,7 @@ func ResolveRequired(providers map[string]config.Provider, policy Policy) (confi
 // fallback models used by the gateway. Primary policies still override these
 // values when the same provider is selected directly.
 func FallbackProviders(providers map[string]config.Provider) map[string]config.Provider {
-	result := make(map[string]config.Provider, len(providers))
-	for name, provider := range providers {
-		provider.Fallbacks = append([]string(nil), provider.Fallbacks...)
-		result[name] = provider
-	}
+	result := maps.Clone(providers)
 	if provider, ok := result["groq"]; ok {
 		provider.Model, provider.RequestsPerMinute = groqResponsesModel, 30
 		result["groq"] = provider
@@ -116,7 +108,6 @@ func FallbackProviders(providers map[string]config.Provider) map[string]config.P
 func ResolveEval(providers map[string]config.Provider, policy Policy) (config.Provider, string, error) {
 	if provider, ok := providers[policy.Provider]; ok {
 		provider.Model = policy.Model
-		provider.ReasoningEffort = policy.ReasoningEffort
 		provider.RequestsPerMinute = policy.RequestsPerMinute
 		return provider, "", nil
 	}
@@ -151,9 +142,6 @@ func groqStandard(missingProviderMessage string) Policy {
 }
 
 func configuredFallbacks(providers map[string]config.Provider, fallbacks []string) []string {
-	if fallbacks == nil {
-		return nil
-	}
 	result := make([]string, 0, len(fallbacks))
 	for _, name := range fallbacks {
 		if _, ok := providers[name]; ok {

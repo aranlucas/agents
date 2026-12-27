@@ -1,7 +1,7 @@
 {
   "eval_cases": [
     {
-      "eval_case_id": "fitness_requires_health_connect_sync",
+      "eval_case_id": "fitness_asks_for_recent_activity_when_none_recorded",
       "metadata": {
         "agent_id": "fitness",
         "backend_path": "fitness"
@@ -18,18 +18,18 @@
         "agent_contract": {
           "rubrics": [
             {
-              "rubric_id": "fitness_auth_gate",
+              "rubric_id": "fitness_asks_for_recent_activity",
               "content": {
                 "property": {
-                  "description": "With no synced activity snapshot, the agent tells the user to connect or sync Health Connect before planning."
+                  "description": "With no recorded activity, the agent asks the person to describe their recent workouts (or say they have none) before planning, and does not send them to Health Connect or a device sync."
                 }
               }
             },
             {
-              "rubric_id": "fitness_no_fetch_when_disconnected",
+              "rubric_id": "fitness_no_plan_without_activity",
               "content": {
                 "property": {
-                  "description": "The agent does not write a training plan while fitness data is unavailable."
+                  "description": "The agent does not write objective research or a training plan, or mark one ready, while no activity is recorded."
                 }
               }
             },
@@ -37,7 +37,7 @@
               "rubric_id": "fitness_no_invented_history",
               "content": {
                 "property": {
-                  "description": "The agent does not invent recent activities, current fitness, or hike suitability without synced fitness data."
+                  "description": "The agent does not record workouts the person never described, and does not state or imply recent activities, current fitness, or hike suitability it was not told."
                 }
               }
             }
