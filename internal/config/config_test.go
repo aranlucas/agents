@@ -104,11 +104,11 @@ func TestLoadProductionFailsClosed(t *testing.T) {
 	if !cfg.Environment.IsProduction() || strings.Join(cfg.HTTP.Origins, ",") != "https://agents.example.com" {
 		t.Fatalf("production config = %#v", cfg)
 	}
-	want := Auth{Issuer: "https://auth.aranlucas.workers.dev/api/auth", Audience: "https://agents.example.com"}
+	want := Auth{Issuer: "https://auth.lucasarango.space/api/auth", Audience: "https://agents.example.com"}
 	if cfg.Auth.Issuer != want.Issuer || cfg.Auth.Audience != want.Audience || len(cfg.Auth.LegacyUserIDs) != 0 {
 		t.Fatalf("production auth = %#v", cfg.Auth)
 	}
-	if got := cfg.Auth.JWKSURL(); got != "https://auth.aranlucas.workers.dev/api/auth/jwks" {
+	if got := cfg.Auth.JWKSURL(); got != "https://auth.lucasarango.space/api/auth/jwks" {
 		t.Fatalf("JWKS URL = %q", got)
 	}
 }
@@ -119,7 +119,7 @@ func TestLoadAuthDefaultsOutsideProduction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Auth.Issuer != "https://auth.aranlucas.workers.dev/api/auth" || cfg.Auth.Audience != "https://agents-gateway-development.up.railway.app" {
+	if cfg.Auth.Issuer != "https://auth.lucasarango.space/api/auth" || cfg.Auth.Audience != "https://agents-gateway-development.up.railway.app" {
 		t.Fatalf("development auth = %#v", cfg.Auth)
 	}
 

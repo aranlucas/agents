@@ -19,7 +19,7 @@ const (
 	defaultKrogerMCPURL = "https://ai-meal-planner-mcp.aranlucas.workers.dev/mcp"
 	defaultTRVLMCPURL   = "https://trvl-production.up.railway.app/mcp"
 	// DefaultAuthIssuer is the shared auth (sidequest-labs/auth).
-	DefaultAuthIssuer = "https://auth.aranlucas.workers.dev/api/auth"
+	DefaultAuthIssuer = "https://auth.lucasarango.space/api/auth"
 	// developmentAuthAudience is the development gateway's resource
 	// identifier in the shared auth. Production names its own.
 	developmentAuthAudience = "https://agents-gateway-development.up.railway.app"
