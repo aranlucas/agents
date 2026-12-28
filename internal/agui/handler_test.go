@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/aranlucas/agents/internal/config"
@@ -611,6 +612,57 @@ func TestHandlerCapturesActionableProviderFailure(t *testing.T) {
 	}
 	if !reflect.DeepEqual(event.Fingerprint, wantFingerprint) {
 		t.Fatalf("fingerprint = %#v, want %#v", event.Fingerprint, wantFingerprint)
+	}
+}
+
+func TestStopDuringChunkDelayClosesLiveAndReplayedText(t *testing.T) {
+	for name, llm := range map[string]model.LLM{
+		"one-shot": &fakeCapturingModel{},
+		"partial":  &fakeReasoningModel{},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				active := newActiveRuns()
+				h := newTestGateway(t, llm, &fakeIDs{}, withActiveRuns(active), WithStreamSmoothing(config.StreamSmoothing{
+					Enabled: true, Chunking: "char", CharsPerChunk: 1, ChunkDelay: time.Second,
+				}))
+				body := `{"threadId":"thread","runId":"run","messages":[{"id":"user","role":"user","content":"hello"}]}`
+				req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/resume/agui", strings.NewReader(body))
+				live := httptest.NewRecorder()
+				go h.ServeHTTP(live, req)
+				// Stop while the second chunk is waiting on the fake clock.
+				synctest.Wait()
+				key := runKey{AppName: "resume_agent", AgentRoute: "resume", UserID: "anon:thread", ThreadID: "thread"}
+				run := active.lookup(key)
+				if run == nil || !active.stop(key) {
+					t.Fatalf("no active run during chunk delay: %s", live.Body)
+				}
+				replay := httptest.NewRecorder()
+				emitter := newReplayAwareEmitter(replay, nil)
+				if err := run.replay(t.Context(), func(data []byte) error {
+					return emitter.emitEncoded(t.Context(), data)
+				}); err != nil {
+					t.Fatal(err)
+				}
+				if !bytes.Equal(live.Body.Bytes(), replay.Body.Bytes()) {
+					t.Fatalf("live and replay differ: %s vs %s", live.Body, replay.Body)
+				}
+				frames := parseSSEFrames(t, live.Body.Bytes())
+				assertAGUISequence(t, frames)
+				want := []string{"TEXT_MESSAGE_START", "TEXT_MESSAGE_CONTENT", "TEXT_MESSAGE_END", "RUN_ERROR"}
+				if len(frames) < len(want) {
+					t.Fatalf("incomplete stream: %s", live.Body)
+				}
+				for i, frame := range frames[len(frames)-len(want):] {
+					if frame.(map[string]any)["type"] != want[i] {
+						t.Fatalf("expected stream to end with %v: %s", want, live.Body)
+					}
+				}
+				if frames[len(frames)-1].(map[string]any)["code"] != "canceled" {
+					t.Fatalf("expected one chunk closed before cancellation: %s", live.Body)
+				}
+			})
+		})
 	}
 }
 

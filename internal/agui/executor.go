@@ -31,6 +31,10 @@ type runExecution struct {
 	snapshot   stateDocument
 	converter  *streamConverter
 	smoothing  config.StreamSmoothing
+
+	// Convert prepares a whole batch and may already have closed this
+	// message or opened another one when pacing stops between chunks.
+	interruptedTextID string
 }
 
 func (e *runExecution) execute(ctx context.Context, emit func(context.Context, events.Event) error) error {
@@ -69,19 +73,24 @@ func (e *runExecution) execute(ctx context.Context, emit func(context.Context, e
 			return err
 		}
 		for _, converted := range convertedEvents {
-			if e.smoothing.Enabled && e.smoothing.ChunkDelay > 0 && converted.Type() == events.EventTypeTextMessageContent && lastWasTextContent {
+			chunk, isTextContent := converted.(*events.TextMessageContentEvent)
+			if e.smoothing.Enabled && e.smoothing.ChunkDelay > 0 && isTextContent && lastWasTextContent {
 				timer := time.NewTimer(e.smoothing.ChunkDelay)
 				select {
 				case <-timer.C:
 				case <-ctx.Done():
 					timer.Stop()
-					return ctx.Err()
+				}
+				// Cancellation can race with the timer becoming ready.
+				if err := ctx.Err(); err != nil {
+					e.interruptedTextID = chunk.MessageID
+					return err
 				}
 			}
 			if err := emit(ctx, converted); err != nil {
 				return err
 			}
-			lastWasTextContent = converted.Type() == events.EventTypeTextMessageContent
+			lastWasTextContent = isTextContent
 		}
 	}
 	// ADK may stop iteration without yielding the canceled context's error.
@@ -101,6 +110,9 @@ func (e *runExecution) execute(ctx context.Context, emit func(context.Context, e
 
 // flush closes open message lanes before the handler publishes RUN_ERROR.
 func (e *runExecution) flush(ctx context.Context, emit func(context.Context, events.Event) error) error {
+	if e.interruptedTextID != "" {
+		return emit(ctx, events.NewTextMessageEndEvent(e.interruptedTextID))
+	}
 	if e.converter != nil {
 		for _, event := range e.converter.Flush() {
 			if err := emit(ctx, event); err != nil {
