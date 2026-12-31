@@ -24,7 +24,7 @@ func newTestDB(t *testing.T) *DB {
 	return db
 }
 
-func TestRunReturnsRowsAndDirectChangesPerStatement(t *testing.T) {
+func TestRunReturnsRowsPerStatement(t *testing.T) {
 	db := newTestDB(t)
 	results, err := db.Run(t.Context(),
 		Statement{SQL: "CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT, note TEXT)"},
@@ -36,18 +36,10 @@ func TestRunReturnsRowsAndDirectChangesPerStatement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := results[1].Meta.Changes; got != 2 {
-		t.Fatalf("insert changes = %d, want 2", got)
-	}
-	// A read after a write must not inherit the previous statement's count.
-	if got := results[2].Meta.Changes; got != 0 {
-		t.Fatalf("select changes = %d, want 0", got)
-	}
-	if got := results[3].Meta.Changes; got != 0 {
-		t.Fatalf("no-op update changes = %d, want 0", got)
-	}
-	if got := results[4].Meta.Changes; got != 1 || len(results[4].Rows) != 1 {
-		t.Fatalf("delete returning = %d changes, %d rows", got, len(results[4].Rows))
+	for index, want := range []int{0, 0, 2, 0, 1} {
+		if got := len(results[index].Rows); got != want {
+			t.Fatalf("statement %d returned %d rows, want %d", index, got, want)
+		}
 	}
 	var rows []struct {
 		ID   int64   `json:"id"`

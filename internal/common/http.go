@@ -27,8 +27,6 @@ func WriteJSON(w http.ResponseWriter, status int, value any) error {
 	return json.MarshalWrite(w, value)
 }
 
-// NewHTTPClient returns a client with a bounded timeout and response size.
-// Callers pass positive limits.
 // WriteJSONAndLogError writes the response and logs a delivery failure. Use it
 // where the caller has nothing to do about a write error.
 func WriteJSONAndLogError(w http.ResponseWriter, status int, value any) {
@@ -37,6 +35,8 @@ func WriteJSONAndLogError(w http.ResponseWriter, status int, value any) {
 	}
 }
 
+// NewHTTPClient returns a client with a bounded timeout and response size.
+// Callers pass positive limits.
 func NewHTTPClient(timeout time.Duration, maxBody int64) *HTTPClient {
 	transport := &http.Transport{Proxy: http.ProxyFromEnvironment, DialContext: (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext, ForceAttemptHTTP2: true, MaxIdleConns: 32, MaxIdleConnsPerHost: 8, IdleConnTimeout: 60 * time.Second, TLSHandshakeTimeout: 5 * time.Second, ResponseHeaderTimeout: timeout}
 	client := &http.Client{Transport: transport, Timeout: timeout, CheckRedirect: boundedRedirects}

@@ -32,13 +32,10 @@ type Statement struct {
 	Params []any
 }
 
-// Result contains the rows (one JSON object per row, keyed by column name)
-// and the number of rows the statement itself changed.
+// Result contains the rows, one JSON object per row, keyed by column name. A
+// write reports its changed rows only through a RETURNING clause.
 type Result struct {
 	Rows []jsontext.Value
-	Meta struct {
-		Changes int64
-	}
 }
 
 // StatementRunner is the batch-query seam used by stores and tests.
@@ -100,10 +97,6 @@ func (d *DB) Run(ctx context.Context, statements ...Statement) ([]Result, error)
 		return nil, fmt.Errorf("begin transaction: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	var total int64
-	if err := tx.QueryRowContext(ctx, "SELECT total_changes()").Scan(&total); err != nil {
-		return nil, fmt.Errorf("read change counter: %w", err)
-	}
 	results := make([]Result, len(statements))
 	for index, statement := range statements {
 		rows, err := queryRows(ctx, tx, statement)
@@ -111,16 +104,6 @@ func (d *DB) Run(ctx context.Context, statements ...Statement) ([]Result, error)
 			return nil, fmt.Errorf("statement %d: %w", index, err)
 		}
 		results[index].Rows = rows
-		// changes() still reports the last write after a read, so only trust
-		// it when the connection's total moved during this statement.
-		var nextTotal, changes int64
-		if err := tx.QueryRowContext(ctx, "SELECT total_changes(), changes()").Scan(&nextTotal, &changes); err != nil {
-			return nil, fmt.Errorf("read change counter: %w", err)
-		}
-		if nextTotal != total {
-			results[index].Meta.Changes = changes
-		}
-		total = nextTotal
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit transaction: %w", err)

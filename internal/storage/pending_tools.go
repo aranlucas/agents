@@ -226,7 +226,7 @@ func (p *PendingStore) ClaimBatch(ctx context.Context, identity auth.Identity, s
 	if err != nil {
 		return nil, fmt.Errorf("claim pending client tools: %w", err)
 	}
-	if len(claimed) != 1 || len(claimed[0].Rows) != len(submitted) || claimed[0].Meta.Changes != int64(len(submitted)) {
+	if len(claimed) != 1 || len(claimed[0].Rows) != len(submitted) {
 		return nil, agui.ErrPendingToolNotFound
 	}
 

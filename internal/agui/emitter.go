@@ -63,26 +63,23 @@ func (e *replayAwareEmitter) Emit(ctx context.Context, event events.Event) error
 		}
 	}
 
-	if e.transportFailed || e.writer == nil {
-		return nil
-	}
-	if err := e.write(ctx, encoded); err != nil {
-		e.transportFailed = true
-		return &eventTransportError{err: err}
-	}
-	return nil
+	return e.send(ctx, encoded)
 }
 
 // emitEncoded is only for immutable bytes previously admitted by Emit through
 // activeRun.publish. It defensively revalidates those bytes and
 // writes them to a reconnect response.
-// The context is retained to match replay callbacks; transport writes are
-// bounded by a per-frame response deadline instead of request cancellation.
 func (e *replayAwareEmitter) emitEncoded(ctx context.Context, encoded []byte) error {
 	encoded, err := validateEncodedReplayEvent(encoded)
 	if err != nil {
 		return err
 	}
+	return e.send(ctx, encoded)
+}
+
+// send writes one frame unless this response has already failed. ctx does not
+// cancel the write, which is bounded by a per-frame response deadline.
+func (e *replayAwareEmitter) send(ctx context.Context, encoded []byte) error {
 	if e.transportFailed || e.writer == nil {
 		return nil
 	}
