@@ -5,7 +5,6 @@ package app
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -14,7 +13,6 @@ import (
 	"github.com/aranlucas/agents/internal/common"
 	"github.com/aranlucas/agents/internal/config"
 	"github.com/aranlucas/agents/internal/fitnessdata"
-	"github.com/aranlucas/agents/internal/grocerystore"
 	"github.com/aranlucas/agents/internal/providerpolicy"
 	"github.com/aranlucas/agents/internal/rate"
 	"github.com/aranlucas/agents/internal/storage"
@@ -32,7 +30,6 @@ type Runtime struct {
 	Artifacts artifact.Service
 	Pending   *storage.PendingStore
 	Limiter   *rate.ProviderLimiter
-	Groceries *grocerystore.Store
 	Fitness   *fitnessdata.Store
 	Facts     *userfacts.Store
 	// ModelHTTP is shared by every OpenAI-compatible model client.
@@ -72,15 +69,13 @@ func newRuntime(ctx context.Context, cfg config.Config, db *storage.DB) (*Runtim
 			return nil, fmt.Errorf("configure Brave search: %w", err)
 		}
 	}
-	artifacts := storage.NewArtifactService(db)
 	return &Runtime{
 		Config:    cfg,
 		DB:        db,
 		Sessions:  sessions,
-		Artifacts: artifacts,
+		Artifacts: storage.NewArtifactService(db),
 		Pending:   storage.NewPendingStore(db, time.Now),
 		Limiter:   rate.NewProviderLimiter(db, time.Now),
-		Groceries: grocerystore.NewStoreWithArtifacts(db, artifacts),
 		Fitness:   fitnessdata.NewStore(db),
 		Facts:     userfacts.NewStore(db),
 		ModelHTTP: common.NewHTTPClient(180*time.Second, 32<<20).Client,
@@ -88,9 +83,9 @@ func newRuntime(ctx context.Context, cfg config.Config, db *storage.DB) (*Runtim
 	}, nil
 }
 
-// Close stops background work and releases the database.
+// Close releases the database.
 func (rt *Runtime) Close() error {
-	return errors.Join(rt.Groceries.Close(), rt.DB.Close())
+	return rt.DB.Close()
 }
 
 // ValidateProviders resolves every agent's model policy against the
