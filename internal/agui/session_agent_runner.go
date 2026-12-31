@@ -18,8 +18,7 @@ import (
 
 // SessionAgentRunner is the gateway's concrete CopilotKit runner. ADK's SQLite-backed
 // session service owns durable state and event history, and one in-process
-// registry owns active runs, replay and stop. Unlike IntelligenceAgentRunner, it does not require a managed control plane
-// or realtime metadata subscription.
+// registry owns active runs, replay and stop.
 type SessionAgentRunner struct {
 	sessions session.Service
 	active   *activeRuns

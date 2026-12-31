@@ -1,4 +1,4 @@
-// Command gateway is the single deployable Go ADK HTTP service: it mounts
+// Package gateway is the single deployable Go ADK HTTP service: it mounts
 // every registered agent's AG-UI routes behind the shared auth's access
 // tokens, and persists sessions, pending client-tool calls, and artifacts in
 // SQLite. See README.md.
