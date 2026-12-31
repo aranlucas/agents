@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	json "encoding/json/v2"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -43,20 +44,6 @@ type artifactRow struct {
 }
 
 func (s *ArtifactService) Save(ctx context.Context, req *artifact.SaveRequest) (*artifact.SaveResponse, error) {
-	return s.save(ctx, req, 0)
-}
-
-// SaveVersion inserts an explicit positive version without overwriting an
-// existing one. Shopping profiles use their durable revision to prevent delayed
-// publishers from making an older snapshot the latest artifact.
-func (s *ArtifactService) SaveVersion(ctx context.Context, req *artifact.SaveRequest, version int64) (*artifact.SaveResponse, error) {
-	if version <= 0 {
-		return nil, errors.New("artifact version must be positive")
-	}
-	return s.save(ctx, req, version)
-}
-
-func (s *ArtifactService) save(ctx context.Context, req *artifact.SaveRequest, requestedVersion int64) (*artifact.SaveResponse, error) {
 	if req == nil {
 		return nil, errors.New("save request is required")
 	}
@@ -79,21 +66,14 @@ func (s *ArtifactService) save(ctx context.Context, req *artifact.SaveRequest, r
 	}
 	digest := sha256.Sum256(data)
 	scope := []any{req.AppName, req.UserID, req.SessionID, req.FileName}
-	// The version is allocated inside the same transaction as the insert, and
-	// an explicit version never overwrites an existing one.
-	version := any(requestedVersion)
-	if requestedVersion == 0 {
-		version = nil
-	}
+	// The version is allocated inside the same transaction as the insert.
 	results, err := s.db.Run(ctx, Statement{
 		SQL: `INSERT INTO artifacts (app_name, user_id, session_id, file_name, version, part_json, mime_type, sha256, created_at)
-			SELECT ?, ?, ?, ?, COALESCE(?, (SELECT COALESCE(MAX(version), 0) + 1 FROM artifacts
-				WHERE app_name = ? AND user_id = ? AND session_id = ? AND file_name = ?)), ?, ?, ?, ?
-			WHERE true
-			ON CONFLICT DO NOTHING
+			SELECT ?, ?, ?, ?, COALESCE(MAX(version), 0) + 1, ?, ?, ?, ? FROM artifacts
+				WHERE app_name = ? AND user_id = ? AND session_id = ? AND file_name = ?
 			RETURNING version`,
-		Params: append(append(append(append([]any{}, scope...), version), scope...),
-			string(data), mimeType, hex.EncodeToString(digest[:]), s.now().UTC().UnixMilli()),
+		Params: slices.Concat(scope,
+			[]any{string(data), mimeType, hex.EncodeToString(digest[:]), s.now().UTC().UnixMilli()}, scope),
 	})
 	if err != nil {
 		return nil, err
@@ -105,7 +85,7 @@ func (s *ArtifactService) save(ctx context.Context, req *artifact.SaveRequest, r
 		return nil, err
 	}
 	if len(rows) != 1 {
-		return nil, errors.New("artifact version already exists")
+		return nil, errors.New("artifact was not saved")
 	}
 	return &artifact.SaveResponse{Version: rows[0].Version}, nil
 }
