@@ -47,7 +47,10 @@ type streamConverter struct {
 	// event.IsFinalResponse() was true; used to populate RUN_FINISHED.Result.
 	lastFinalText string
 	rootAuthor    string
-	turnTextID    string
+	// turnTextID and turnReasoned say which lanes the current model turn has
+	// opened, including ones another lane has since closed.
+	turnTextID   string
+	turnReasoned bool
 
 	// interrupts collects native ADK RequestInput pauses so the handler can
 	// finish the AG-UI run with the standard interrupt outcome. The synthesized
@@ -178,13 +181,13 @@ func (c *streamConverter) convertFinal(event *session.Event, content *genai.Cont
 	if event.RequestedInput != nil {
 		c.captureInterrupt(event.RequestedInput)
 	}
-	// Capture whether a lane was already streaming before closing it: model
-	// adapters (see internal/providers/openai) commonly resend the full
-	// cumulative text on the final frame after streaming it incrementally,
-	// so a lane that was already open must only be closed, never re-emitted
-	// as a duplicate one-shot message.
-	hadText := c.textMessageID != ""
-	hadReasoning := c.reasoningMessageID != ""
+	// Model adapters (see internal/providers/openai) commonly resend the full
+	// cumulative text on the final frame after streaming it incrementally, so
+	// a lane this turn already streamed must never be re-emitted as a duplicate
+	// one-shot message. It may be closed by now: starting the answer closes the
+	// reasoning before it.
+	hadText := c.turnTextID != ""
+	hadReasoning := c.turnReasoned
 	var out []events.Event
 	out = append(out, c.closeReasoning()...)
 	out = append(out, c.closeText()...)
@@ -208,7 +211,7 @@ func (c *streamConverter) convertFinal(event *session.Event, content *genai.Cont
 			c.lastFinalText = text
 		}
 	}
-	c.turnTextID = ""
+	c.turnTextID, c.turnReasoned = "", false
 
 	return out, nil
 }
@@ -336,6 +339,7 @@ func (c *streamConverter) openReasoning() []events.Event {
 		return nil
 	}
 	c.reasoningMessageID = c.ids.GenerateMessageID()
+	c.turnReasoned = true
 	return []events.Event{
 		events.NewReasoningStartEvent(c.reasoningMessageID),
 		events.NewReasoningMessageStartEvent(c.reasoningMessageID, string(types.RoleReasoning)),

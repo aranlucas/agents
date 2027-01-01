@@ -161,7 +161,7 @@ func addDay(state *TravelState, input AddDayArgs) (Result, error) {
 			return travelFailure("invalid_day", "plan must cover one day; call add_day once for each day"), nil
 		}
 	}
-	updated, err := replaceOrAppendDay(state.Itinerary, input.DayNumber, block)
+	updated, err := replaceOrInsertDay(state.Itinerary, input.DayNumber, block)
 	if err != nil || len(updated) > maxTravelDocument {
 		return travelFailure("itinerary_too_large", "updated itinerary exceeds the allowed size"), nil
 	}
@@ -234,7 +234,9 @@ func validateItinerary(body string) error {
 	return nil
 }
 
-func replaceOrAppendDay(current string, day int, block string) (string, error) {
+// replaceOrInsertDay puts block in place of the saved day, or before the first
+// later day when that day is new.
+func replaceOrInsertDay(current string, day int, block string) (string, error) {
 	current = strings.TrimSpace(current)
 	if current == "" {
 		return block, nil
@@ -243,7 +245,7 @@ func replaceOrAppendDay(current string, day int, block string) (string, error) {
 		return "", err
 	}
 	lines := strings.Split(current, "\n")
-	start, end := -1, len(lines)
+	start, end, later := -1, len(lines), -1
 	for index, line := range lines {
 		matches := dayHeadingPattern.FindStringSubmatch(strings.TrimSpace(line))
 		if matches == nil {
@@ -256,10 +258,16 @@ func replaceOrAppendDay(current string, day int, block string) (string, error) {
 		}
 		if number == day {
 			start = index
+		} else if number > day && later < 0 {
+			later = index
 		}
 	}
 	if start < 0 {
-		return current + "\n\n" + block, nil
+		start = len(lines)
+		if later >= 0 {
+			start = later
+		}
+		end = start
 	}
 	parts := []string{strings.TrimSpace(strings.Join(lines[:start], "\n")), block, strings.TrimSpace(strings.Join(lines[end:], "\n"))}
 	kept := parts[:0]

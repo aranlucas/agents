@@ -135,7 +135,8 @@ var (
 		"min":  {[]string{"min", "mins", "minute", "minutes"}, 60},
 		"hour": {[]string{"h", "hr", "hrs", "hour", "hours"}, 3600},
 	}
-	numberWithUnit = regexp.MustCompile(`(\d+(?:[.,]\d+)*)\s*(\p{L}+)`)
+	// The hyphen covers "a 10-mile run" and "a 45-minute ride".
+	numberWithUnit = regexp.MustCompile(`(\d+(?:[.,]\d+)*)(?:-|\s*)(\p{L}+)`)
 	thousands      = regexp.MustCompile(`^\d{1,3}(,\d{3})+$`)
 )
 

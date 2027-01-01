@@ -98,3 +98,21 @@ func TestInstructionPlaceholdersAreAllStateDefaults(t *testing.T) {
 		}
 	}
 }
+
+func TestAddDayKeepsDaysInOrder(t *testing.T) {
+	state := Defaults()
+	_, _ = writeItinerary(&state, WriteItineraryArgs{Body: "## Day 2: Old town\n\n- 09:00 — Coffee\n\n## Day 4: Beach\n\n- 10:00 — Swim"})
+	for _, day := range []int{3, 1, 5} {
+		if result, err := addDay(&state, AddDayArgs{DayNumber: day, Theme: "Added", Plan: "- 10:00 — Art"}); err != nil || !result.OK {
+			t.Fatalf("day %d result/error = %#v / %v", day, result, err)
+		}
+	}
+	want := "## Day 1: Added\n\n- 10:00 — Art\n\n" +
+		"## Day 2: Old town\n\n- 09:00 — Coffee\n\n" +
+		"## Day 3: Added\n\n- 10:00 — Art\n\n" +
+		"## Day 4: Beach\n\n- 10:00 — Swim\n\n" +
+		"## Day 5: Added\n\n- 10:00 — Art"
+	if state.Itinerary != want {
+		t.Fatalf("itinerary = %q, want %q", state.Itinerary, want)
+	}
+}
