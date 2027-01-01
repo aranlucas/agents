@@ -426,3 +426,40 @@ func TestNilToolArgumentsAndResultsEncodeAsEmptyObjects(t *testing.T) {
 		t.Fatalf("replayed result = %#v, %v", tool, err)
 	}
 }
+
+// Providers stream reasoning and text as deltas, then repeat both in full on
+// the final event. Each must reach the client once, in either order.
+func TestConverterDoesNotRepeatStreamedLanesFromTheFinalEvent(t *testing.T) {
+	for name, parts := range map[string][]*genai.Part{
+		"reasoning then text": {{Thought: true, Text: "thinking"}, {Text: "answer"}},
+		"text then reasoning": {{Text: "answer"}, {Thought: true, Text: "thinking"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			converter := newStreamConverter(t.Context(), &fakeIDs{}, nil, nil, ToolScope{}, nil, config.StreamSmoothing{})
+			// The second turn proves the first one's lanes are forgotten.
+			for turn := range 2 {
+				var converted []events.Event
+				for _, part := range parts {
+					converted = append(converted, mustConvert(t, converter, &session.Event{Partial: true, Content: &genai.Content{Parts: []*genai.Part{part}}})...)
+				}
+				converted = append(converted, mustConvert(t, converter, &session.Event{Content: &genai.Content{Parts: parts}})...)
+				var reasoning, text []string
+				for _, event := range converted {
+					switch typed := event.(type) {
+					case *events.ReasoningMessageContentEvent:
+						reasoning = append(reasoning, typed.Delta)
+					case *events.TextMessageContentEvent:
+						text = append(text, typed.Delta)
+					}
+				}
+				if !slices.Equal(reasoning, []string{"thinking"}) || !slices.Equal(text, []string{"answer"}) {
+					t.Fatalf("turn %d: reasoning = %q, text = %q; want each once", turn, reasoning, text)
+				}
+			}
+			// A turn that streamed nothing still shows its complete text.
+			if converted := mustConvert(t, converter, &session.Event{Content: &genai.Content{Parts: parts}}); len(converted) != 8 {
+				t.Fatalf("unstreamed turn = %#v", converted)
+			}
+		})
+	}
+}
