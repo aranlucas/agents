@@ -4,9 +4,6 @@ name: Railway plan
 # railway-apply.yml applies after merge. See docs.railway.com/infrastructure-as-code.
 on:
   pull_request:
-    paths:
-      - ".railway/**"
-      - ".github/workflows/railway-*.yml"
     types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
@@ -18,8 +15,31 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Start the workflow on every PR update so concurrency can cancel stale runs.
+  changed-files:
+    name: Check railway plan paths
+    if: >-
+      github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      pull-requests: read
+    outputs:
+      relevant: ${{ steps.filter.outputs.relevant }}
+    steps:
+      - id: filter
+        uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        with:
+          filters: |
+            relevant:
+              - '.railway/**'
+              - '.github/workflows/railway-*.yml'
+
   lint:
-    if: ${{ github.event.pull_request.draft != true }}
+    needs: changed-files
+    if: >-
+      github.event.pull_request.draft != true &&
+      needs.changed-files.outputs.relevant == 'true'
     name: Lint Railway configuration
     runs-on: ubuntu-latest
     timeout-minutes: 10
